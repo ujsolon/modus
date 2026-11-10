@@ -1,0 +1,26 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# node
+node_modules/
+dist/
+build/
+
+# corpus / uploads (sensitive material stays out of git until reviewed)
+corpus/
+uploads/
+runs/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

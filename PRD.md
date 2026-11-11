@@ -232,7 +232,7 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 ## 9. Privacy & Legal Requirements
 
 - **RA 10173 (Data Privacy Act):** explicit consent before storing/training on submissions; privacy policy at launch; data minimization; retention limits; NPC registration assessment if volume grows. **Provider-transmission consent** is required: sending redacted images to OpenRouter is itself processing under the Act.
-- **Redaction before the Jev call is the default posture** — raw unredacted screenshots must never reach OpenRouter. With PWA-first, client-side ML Kit redaction is unavailable; **v1 recommendation: redact server-side in our backend immediately on receipt, before forwarding** (open decision §12.1). Redaction failure → **warn the user** (their call), never silently pass raw images through, never block without explanation.
+- **Redaction before the Jev call is the default posture** — raw unredacted screenshots must never reach OpenRouter. Recommended architecture (§12.1): client-side redaction preview (user-drawn boxes) + server-side OSS digit-pattern backstop in our Vercel function, in-memory, before forwarding. Cloud redaction APIs rejected (third-party raw egress + cost). Redaction failure → **warn the user** (their call), never silently pass raw images through, never block without explanation.
 - **Retention:** raw uploads are not persisted beyond the request lifecycle by default; redacted images persist only with explicit corpus consent.
 - **RA 10175 (Cybercrime Prevention Act)** and **SIM Registration Act:** no public per-number accusations in v1; any future tagging must be aggregate-only ("47 people flagged this number") with reporter accountability (F3).
 - FB content: never scrape; the app becomes the submission channel. Corpus items require submitter consent + redaction.
@@ -257,18 +257,18 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 
 ## 12. Open Questions
 
-**Resolved:** platform = **web-first PWA** (native Android deferred); Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability** (tune on dev, freeze, record); Tier-2 = **on-demand behind "Why?" button, free, no registration gate in v1** (decided); OCR = not needed for classification; name = **modus** (decided); Web Share Target on iOS = **confirmed unsupported** → progressive enhancement, upload flow is the universal path.
+**Resolved:** platform = **web-first PWA** (native Android deferred); hosting = **Vercel** (decided — static frontend + serverless function backend, Hobby free tier; note 4.5MB function body limit → compress client-side per §7 clamps); Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability** (tune on dev, freeze, record); Tier-2 = **on-demand behind "Why?" button, free, no registration gate in v1** (decided); OCR = not needed for classification; name = **modus** (decided); Web Share Target on iOS = **confirmed unsupported** → progressive enhancement, upload flow is the universal path.
 
 **Open — decisions required:**
-1. **Redaction placement for PWA** (ML Kit unavailable in browsers): (a) server-side redaction in our backend before the Jev call — *recommended*, keeps "raw never reaches OpenRouter" posture; (b) browser OCR (Tesseract.js/WASM) — weak quality, same weakness as rejected Tesseract path; (c) manual review queue — doesn't scale. Also decide redaction tooling server-side (Textract/Google Vision vs OSS detector). Redaction failure = **warn** (decided), warn UX to be spec'd. Note: redaction quality is **untested** — the eval study used synthetic renders with no redaction.
+1. ~~Redaction architecture~~ — **DECIDED: two-layer, all-OSS** (client manual boxes burnt pre-upload + server-side tesseract.js digit-pattern backstop in the Vercel function; cloud APIs rejected — cost + third-party raw egress). Full spec: `SPEC.md` §6. Residual: measure backstop OCR against Vercel Hobby `maxDuration` in P1 (client-side fallback defined).
 2. **Tier-2 model choice** — pending PH-language benchmark; latency budget (<5s end-to-end) can't be validated until picked.
-3. **Game corpus authoring:** ≥100 items with human-written explanations + scenario_context — who writes them, and is 100 the launch bar?
+3. **Game corpus authoring:** ≥100 items with human-written explanations + scenario_context — who writes them, and is 100 the launch bar? (Stage 2 corpus build now underway in `modus_decisions_gate` — overlaps heavily; same schema.)
 4. **Data retention specifics:** how long redacted images persist without corpus consent; deletion/self-service removal flow.
 5. 1326 hotline / PNP ACG partnership or official referral link feasibility.
-6. PWA hosting/domain choice (also affects Web Share Target manifest + HTTPS requirement).
 
 ## 13. References
 
+- `SPEC.md` (this repo) — v1.0 implementation spec: screens, API contracts, preprocessing, two-layer redaction, privacy constraints, test plan
 - `JEV_INTEGRATION_HANDOFF.md` (this repo) — verified API contract, image constraints, response parsing, cost/latency measurements, error handling
 - Parent eval study repo: `modus_decisions_gate` (Stage 0/1 code: `evalgate/jev.py`, `contract.py`, `runlog.py`, `harness.py`)
 - isthisspam.org + [Android app](https://play.google.com/store/apps/details?id=org.isthisspam.app)

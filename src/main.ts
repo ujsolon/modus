@@ -26,7 +26,7 @@ type Screen = 'add' | 'redact' | 'processing' | 'result';
 
 interface State {
   screen: Screen;
-  sub: 'report' | 'privacy' | null;
+  sub: 'report' | 'privacy' | 'help' | null;
   items: ImageItem[];
   consent: boolean;
   result: CheckResponse | null;
@@ -219,7 +219,7 @@ function resetAll() {
 
 // ---- renderers ----
 function header(): string {
-  return `<div class="hdr"><button class="logo" id="home-btn" aria-label="Back to start">mo<span>dus</span></button><div class="tag">is this a scam?</div></div>`;
+  return `<div class="hdr"><button class="logo" id="home-btn" aria-label="Back to start">mo<span>dus</span></button><button class="tag" id="help-btn" aria-label="How to use modus">is this a scam?</button></div>`;
 }
 
 function errorBanner(): string {
@@ -230,9 +230,10 @@ function errorBanner(): string {
 function consentBlock(): string {
   const needsConsent = state.error?.code === 'consent_required';
   return `<label class="consent${needsConsent ? ' attention' : ''}" id="consent-block">
-    <input type="checkbox" id="consent" ${state.consent ? 'checked' : ''} />
-    <div class="consent-text">
-      <p>Screenshots I add — after my redactions — are sent to OpenRouter (Jev model) for analysis and to our server to auto-blank numbers. modus does not store my images. <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+      <div class="consent-text">
+      <p>
+      <input type="checkbox" id="consent" ${state.consent ? 'checked' : ''} />
+      I have read and agree to the <a href="/privacy.html" target="_blank" rel="noopener">Modus Privacy Policy</a></p>
       ${needsConsent ? `<span class="consent-error">${escapeHtml(state.error!.message)}</span>` : ''}
     </div>
   </label>`;
@@ -259,8 +260,7 @@ function renderAdd() {
 
   const empty =
     state.items.length === 0
-      ? `<div class="section-label" data-autofocus tabindex="-1">Add a screenshot</div>
-         <div class="drop" id="drop"><strong>Add a screenshot</strong>Tap below, paste, or drop an image of the conversation.</div>`
+      ? `<div class="drop" id="drop" data-autofocus tabindex="-1"><strong>Add a screenshot</strong>Tap below, paste, or drop an image of the conversation.</div>`
       : '';
 
   app.innerHTML = `${header()}
@@ -268,10 +268,10 @@ function renderAdd() {
       ${errorBanner()}
       ${consentBlock()}
       ${empty}
-      ${state.items.length > 0 ? '<div class="direction" data-autofocus tabindex="-1">Include the sender header (name/number) and as much of the thread as you can. Add screenshots in conversation order (1 = earliest).</div>' : ''}
       <div class="photos" id="photos">${cards}</div>
     </div>
     <div class="actions">
+      <button class="btn ghost" id="back-add-btn">Back</button>
       <button class="btn ghost" id="add-btn">+ Add</button>
       <button class="btn primary" id="submit-btn" ${state.items.length === 0 ? 'disabled' : ''}>Proceed</button>
     </div>
@@ -289,6 +289,10 @@ function renderAdd() {
   const fileInput = app.querySelector<HTMLInputElement>('#file-input')!;
   const camInput = app.querySelector<HTMLInputElement>('#cam-input')!;
   app.querySelector('#add-btn')!.addEventListener('click', () => fileInput.click());
+  app.querySelector('#back-add-btn')!.addEventListener('click', () => {
+    if (state.items.length === 0 && !state.result) return;
+    resetAll();
+  });
   fileInput.addEventListener('change', () => {
     addFiles(fileInput.files);
     fileInput.value = '';
@@ -308,17 +312,19 @@ function renderAdd() {
     clearError();
     setScreen('redact');
   });
-  const consentEl = app.querySelector<HTMLInputElement>('#consent')!;
-  consentEl.addEventListener('change', () => {
-    state.consent = consentEl.checked;
-    if (state.consent) {
-      localStorage.setItem(CONSENT_KEY, '1');
-      if (state.error?.code === 'consent_required') {
-        clearError();
-        render();
+  const consentEl = app.querySelector<HTMLInputElement>('#consent');
+  if (consentEl) {
+    consentEl.addEventListener('change', () => {
+      state.consent = consentEl.checked;
+      if (state.consent) {
+        localStorage.setItem(CONSENT_KEY, '1');
+        if (state.error?.code === 'consent_required') {
+          clearError();
+          render();
+        }
       }
-    }
-  });
+    });
+  }
 
   // per-card tools
   app.querySelectorAll<HTMLElement>('.photo-card').forEach((card) => {
@@ -672,6 +678,47 @@ function showPrivacy() {
   render();
 }
 
+function renderHelp() {
+  app.innerHTML = `${header()}
+    <div class="body">
+      <h1 class="privacy-title">How to use modus</h1>
+      <p class="lede"><strong>modus</strong> checks if a message conversation is a scam. Here's how it works in 3 steps.</p>
+
+      <h2>1. Add screenshots</h2>
+      <ul>
+        <li>Take a screenshot of the suspicious conversation on your phone or computer.</li>
+        <li>Tap <strong>+ Add</strong> or drop the image onto the upload area.</li>
+        <li>Include the sender's name or phone number at the top, and as much of the thread as you can.</li>
+        <li>You can add up to 5 screenshots. Arrange them in conversation order — 1 is the earliest.</li>
+      </ul>
+
+      <h2>2. Redact sensitive info</h2>
+      <ul>
+        <li>On the next screen, drag on the image to black out anything private — names, phone numbers, bank account numbers, balances.</li>
+        <li>We also auto-blank phone numbers and OTP codes on our server as a backstop.</li>
+        <li>The redacted image is what gets analyzed — not the original.</li>
+      </ul>
+
+      <h2>3. Get your verdict</h2>
+      <ul>
+        <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
+        <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
+        <li>Tap <strong>What to do now</strong> for concrete next steps — who to report to, what to block.</li>
+      </ul>
+
+      <h2>Tips</h2>
+      <ul>
+        <li>The more context you include, the better the verdict. A single "Hi" message is hard to judge.</li>
+        <li>modus is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
+      </ul>
+    </div>
+    <div class="actions"><button class="btn ghost" id="back-res">Back</button></div>`;
+  app.querySelector('#back-res')!.addEventListener('click', () => {
+    state.sub = null;
+    render();
+  });
+}
+
 function renderPrivacy() {
   app.innerHTML = `${header()}
     <div class="body">
@@ -730,6 +777,7 @@ function escapeHtml(s: string): string {
 function render() {
   if (state.sub === 'report') { renderReport(); wireHome(); return; }
   if (state.sub === 'privacy') { renderPrivacy(); wireHome(); return; }
+  if (state.sub === 'help') { renderHelp(); wireHome(); return; }
   if (state.screen === 'add') renderAdd();
   else if (state.screen === 'redact') renderRedact();
   else if (state.screen === 'processing') renderProcessing();
@@ -742,6 +790,11 @@ function wireHome() {
   if (home) home.addEventListener('click', () => {
     if (state.screen === 'add' && state.items.length === 0 && !state.result) return;
     resetAll();
+  });
+  const help = app.querySelector('#help-btn');
+  if (help) help.addEventListener('click', () => {
+    state.sub = 'help';
+    render();
   });
 }
 

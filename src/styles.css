@@ -43,7 +43,8 @@ body {
 }
 .hdr .logo:hover { opacity: 0.75; }
 .hdr .logo span { color: var(--primary); }
-.hdr .tag { color: var(--muted); font-size: 12px; margin-left: auto; letter-spacing: 0.02em; }
+.hdr .tag { color: var(--muted); font-size: 12px; margin-left: auto; letter-spacing: 0.02em; background: none; border: none; font: inherit; cursor: pointer; padding: 4px 8px; border-radius: var(--radius); transition: background 0.15s; }
+.hdr .tag:hover { background: var(--panel-2); }
 
 /* scrollable body region */
 .body { flex: 1; overflow-y: auto; padding: 8px 16px 16px; }

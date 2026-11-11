@@ -56,6 +56,10 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 function setScreen(s: Screen) {
   state.screen = s;
   render();
+  // Land each screen at its guidance, not at a stale scroll/focus position.
+  const body = app.querySelector<HTMLElement>('.body');
+  if (body) body.scrollTop = 0;
+  app.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
 }
 function setError(message: string, code?: string, ackable = false) {
   state.error = { message, code, ackable };
@@ -196,14 +200,18 @@ function header(): string {
 }
 
 function errorBanner(): string {
-  if (!state.error) return '';
+  if (!state.error || state.error.code === 'consent_required') return '';
   return `<div class="error-banner">${escapeHtml(state.error.message)}</div>`;
 }
 
 function consentBlock(): string {
-  return `<label class="consent">
+  const needsConsent = state.error?.code === 'consent_required';
+  return `<label class="consent${needsConsent ? ' attention' : ''}" id="consent-block">
     <input type="checkbox" id="consent" ${state.consent ? 'checked' : ''} />
-    <p>Screenshots I add — after my redactions — are sent to OpenRouter (Jev model) for analysis and to our server to auto-blank numbers. modus does not store my images. <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+    <div class="consent-text">
+      <p>Screenshots I add — after my redactions — are sent to OpenRouter (Jev model) for analysis and to our server to auto-blank numbers. modus does not store my images. <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+      ${needsConsent ? `<span class="consent-error">${escapeHtml(state.error!.message)}</span>` : ''}
+    </div>
   </label>`;
 }
 
@@ -264,8 +272,9 @@ function renderAdd() {
   app.querySelector('#submit-btn')!.addEventListener('click', () => {
     if (state.items.length === 0) return;
     if (!state.consent) {
-      setError('Please accept the analysis consent to continue.');
-      app.querySelector<HTMLInputElement>('#consent')?.focus();
+      setError('Please accept the analysis consent to continue.', 'consent_required');
+      app.querySelector<HTMLElement>('#consent-block')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      app.querySelector<HTMLInputElement>('#consent')?.focus({ preventScroll: true });
       return;
     }
     clearError();
@@ -276,7 +285,7 @@ function renderAdd() {
     state.consent = consentEl.checked;
     if (state.consent) {
       localStorage.setItem(CONSENT_KEY, '1');
-      if (state.error?.message.includes('consent')) {
+      if (state.error?.code === 'consent_required') {
         clearError();
         render();
       }
@@ -322,7 +331,7 @@ function renderRedact() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="section-label">Black out anything sensitive</div>
+      <div class="section-label" data-autofocus tabindex="-1">Black out anything sensitive</div>
       <div class="hint">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
       <div class="photos">${cards}</div>
       ${ackBar}
@@ -439,6 +448,7 @@ function renderResult() {
     ? ''
     : state.explain
       ? `<div class="card"><h3>Why this looks like a scam</h3>
+          ${state.explain.note ? `<div class="hint explain-note">${escapeHtml(state.explain.note)}</div>` : ''}
           <ul class="flags">${state.explain.red_flags.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
           ${state.explain.scam_type ? `<div class="hint">Type: ${escapeHtml(state.explain.scam_type)} · Platform: ${escapeHtml(state.explain.platform || 'unknown')}</div>` : ''}
         </div>`
@@ -450,7 +460,7 @@ function renderResult() {
 
   app.innerHTML = `${header()}
     <div class="body">
-      <div class="verdict ${vm.cls}">
+      <div class="verdict ${vm.cls}" data-autofocus tabindex="-1">
         <div class="v">${vm.label}</div>
         <div class="ev">${evidenceText(r)}</div>
       </div>

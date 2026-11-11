@@ -1,12 +1,13 @@
-// POST /api/explain — Tier-2 on-demand explanations (SPEC.md §11).
-// Hidden in the UI until TIER2_ENABLED and TIER2_MODEL are set; until then this
-// returns 501 so nothing half-works. Stateless: the client re-sends the same
-// preprocessed images (no server-side image retention).
+// POST /api/explain — on-demand explanations (SPEC.md §11).
+// When Tier-2 is disabled this returns STATIC, non-generative guidance (no
+// billing, no image analysis) so the UI never dead-ends. When TIER2_ENABLED and
+// TIER2_MODEL are set it calls the generative model. Stateless either way: the
+// client re-sends the same preprocessed images (no server-side image retention).
 
 import { getConfig } from './_env.js';
 import { assertDataUrl } from './_jev.js';
 import { json, badRequest, upstreamBusy } from './_response.js';
-import { DISCLAIMER } from './_templates.js';
+import { DISCLAIMER, STATIC_SCAM_EXPLANATION } from './_templates.js';
 
 const SYSTEM_PROMPT =
   'You are a scam-analysis assistant for Philippine users. Given conversation screenshot(s) ' +
@@ -26,7 +27,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');
   const cfg = getConfig();
   if (!cfg.tier2Enabled || !cfg.tier2Model) {
-    return json(res, 501, { error: { code: 'tier2_disabled', message: 'Explanations are not enabled yet.', retryable: false } });
+    const body = getBody(req);
+    if (body?.verdict && body.verdict !== 'scam') {
+      return badRequest(res, 'Explanations are only available for a scam verdict.');
+    }
+    return json(res, 200, { ...STATIC_SCAM_EXPLANATION, static: true, disclaimer: DISCLAIMER });
   }
 
   const body = getBody(req);

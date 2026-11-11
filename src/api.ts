@@ -16,9 +16,11 @@ export interface CheckResponse {
 
 export interface ExplainResponse {
   red_flags: string[];
-  scam_type: string;
-  language: string;
-  platform: string;
+  scam_type?: string | null;
+  language?: string | null;
+  platform?: string | null;
+  static?: boolean;
+  note?: string;
   disclaimer?: string;
 }
 

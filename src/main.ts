@@ -26,6 +26,7 @@ type Screen = 'add' | 'redact' | 'processing' | 'result';
 
 interface State {
   screen: Screen;
+  sub: 'report' | 'privacy' | null;
   items: ImageItem[];
   consent: boolean;
   result: CheckResponse | null;
@@ -34,6 +35,7 @@ interface State {
   explainError: string | null;
   explainOpen: boolean;
   guidanceOpen: boolean;
+  galleryOpen: boolean;
   error: { message: string; code?: string; ackable?: boolean } | null;
   submitted: string[]; // data URLs sent (for Tier-2 re-send)
   feedbackSent: boolean;
@@ -41,6 +43,7 @@ interface State {
 
 const state: State = {
   screen: 'add',
+  sub: null,
   items: [],
   consent: localStorage.getItem(CONSENT_KEY) === '1',
   result: null,
@@ -49,6 +52,7 @@ const state: State = {
   explainError: null,
   explainOpen: false,
   guidanceOpen: false,
+  galleryOpen: true,
   error: null,
   submitted: [],
   feedbackSent: false,
@@ -59,6 +63,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 function setScreen(s: Screen) {
   state.screen = s;
+  state.sub = null;
   render();
   // Land each screen at its guidance, not at a stale scroll/focus position.
   requestAnimationFrame(() => {
@@ -102,7 +107,7 @@ async function addFiles(fileList: FileList | File[] | null) {
       setError(e instanceof Error ? e.message : 'Could not process that image.');
     }
   }
-  render();
+  setScreen('add');
 }
 
 function moveItem(id: string, dir: -1 | 1) {
@@ -115,7 +120,7 @@ function moveItem(id: string, dir: -1 | 1) {
 }
 function removeItem(id: string) {
   state.items = state.items.filter((x) => x.id !== id);
-  render();
+  setScreen('add');
 }
 
 // ---- canvas painting (image + redaction boxes) ----
@@ -163,7 +168,7 @@ async function submitCheck(redactionAck = false) {
   try {
     const result = await checkImages(dataUrls, { provider_transmission: true }, { redactionAck });
     state.result = result;
-    state.guidanceOpen = result.verdict === 'scam';
+    state.guidanceOpen = false;
     setScreen('result');
   } catch (e) {
     clearTimeout(slowTimer);
@@ -214,7 +219,7 @@ function resetAll() {
 
 // ---- renderers ----
 function header(): string {
-  return `<div class="hdr"><div class="logo">mo<span>dus</span></div><div class="tag">is this a scam?</div></div>`;
+  return `<div class="hdr"><button class="logo" id="home-btn" aria-label="Back to start">mo<span>dus</span></button><div class="tag">is this a scam?</div></div>`;
 }
 
 function errorBanner(): string {
@@ -231,6 +236,10 @@ function consentBlock(): string {
       ${needsConsent ? `<span class="consent-error">${escapeHtml(state.error!.message)}</span>` : ''}
     </div>
   </label>`;
+}
+
+function directionBox(text: string, autofocus = false): string {
+  return `<div class="direction"${autofocus ? ' data-autofocus tabindex="-1"' : ''}>${text}</div>`;
 }
 
 function renderAdd() {
@@ -250,20 +259,21 @@ function renderAdd() {
 
   const empty =
     state.items.length === 0
-      ? `<div class="drop" id="drop"><strong>Add a screenshot</strong>Tap below, paste, or drop an image of the conversation.</div>`
+      ? `<div class="section-label" data-autofocus tabindex="-1">Add a screenshot</div>
+         <div class="drop" id="drop"><strong>Add a screenshot</strong>Tap below, paste, or drop an image of the conversation.</div>`
       : '';
 
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      ${empty}
-      ${state.items.length > 0 ? '<div class="hint">Include the sender header (name/number) and as much of the thread as you can. Add screenshots in conversation order (1 = earliest).</div>' : ''}
-      <div class="photos" id="photos">${cards}</div>
       ${consentBlock()}
+      ${empty}
+      ${state.items.length > 0 ? '<div class="direction" data-autofocus tabindex="-1">Include the sender header (name/number) and as much of the thread as you can. Add screenshots in conversation order (1 = earliest).</div>' : ''}
+      <div class="photos" id="photos">${cards}</div>
     </div>
     <div class="actions">
       <button class="btn ghost" id="add-btn">+ Add</button>
-      <button class="btn primary" id="submit-btn" ${state.items.length === 0 ? 'disabled' : ''}>Submit</button>
+      <button class="btn primary" id="submit-btn" ${state.items.length === 0 ? 'disabled' : ''}>Proceed</button>
     </div>
     <input type="file" id="file-input" accept="image/*" multiple class="hidden" />
     <input type="file" id="cam-input" accept="image/*" capture="environment" class="hidden" />`;
@@ -349,7 +359,7 @@ function renderRedact() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="section-label" data-autofocus tabindex="-1">Black out anything sensitive</div>      <div class="hint">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
+      <div class="direction" data-autofocus tabindex="-1">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
       <div class="photos">${cards}</div>
       ${ackBar}
     </div>
@@ -450,16 +460,21 @@ function verdictMeta(v: string): { label: string; cls: string } {
   return { label: "CAN'T TELL YET", cls: 'invalid' };
 }
 function evidenceText(r: CheckResponse): string {
-  if (r.verdict === 'invalid') return 'Limited evidence — more context would help.';
-  if (r.evidence_state === 'high') return 'High confidence.';
-  if (r.evidence_state === 'moderate') return 'Some uncertainty — more context would help.';
-  return 'Limited evidence.';
+  if (r.verdict === 'invalid') return 'Hindi sigurado — kailangan ng karagdagang konteksto.';
+  if (r.evidence_state === 'high') return 'Sigurado.';
+  if (r.evidence_state === 'moderate') return 'Siguro.';
+  return 'Hindi sigurado.';
 }
 function evidenceLevel(r: CheckResponse): string {
   if (r.verdict === 'invalid') return 'low';
   if (r.evidence_state === 'high') return 'high';
   if (r.evidence_state === 'moderate') return 'moderate';
   return 'low';
+}
+function verdictLabel(r: CheckResponse): string {
+  const base = r.verdict === 'scam' ? 'SCAM' : r.verdict === 'not_scam' ? 'NOT SCAM' : 'INVALID';
+  if (r.verdict === 'scam' && r.evidence_state === 'low') return `${base} — medyo`;
+  return base;
 }
 
 function renderResult() {
@@ -506,12 +521,27 @@ function renderResult() {
   app.innerHTML = `${header()}
     <div class="body">
       <div class="verdict ${vm.cls}" data-autofocus tabindex="-1">
-        <div class="v">${vm.label}</div>
+        <div class="v">${verdictLabel(r)}</div>
         <div class="ev" data-evidence="${evidenceLevel(r)}">${evidenceText(r)}</div>
       </div>
       ${r.limitation ? `<div class="card"><div class="limit">${escapeHtml(r.limitation)}</div></div>` : ''}
       ${guidanceBlock}
       ${explainBlock}
+      ${state.submitted.length > 0
+        ? `<div class="accordion ${state.galleryOpen ? 'open' : ''}" id="gallery-acc">
+            <button class="accordion-header" id="gallery-btn">
+              <span>Submitted screenshots</span>
+              <span class="accordion-caret"></span>
+            </button>
+            ${state.galleryOpen
+              ? `<div class="accordion-body">
+                  <div class="gallery-grid">
+                    ${state.submitted.map((src, i) => `<img class="gallery-thumb" src="${src}" alt="Screenshot ${i + 1}" />`).join('')}
+                  </div>
+                </div>`
+              : ''}
+          </div>`
+        : ''}
       ${
         r.verdict === 'invalid'
           ? `<button class="btn primary" id="addmore-btn">Add more screenshots</button>`
@@ -540,16 +570,11 @@ function renderResult() {
               </button>
             </div>
             <div class="feedback" id="fb">
-              <span id="fb-info">Was this helpful?</span>
-              <button class="icon-action icon-action--inline" data-fb="1" aria-label="Yes, helpful">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H7V10l5-8a2 2 0 0 1 2 2z"/>
+              <button class="like-btn" id="like-btn" aria-label="Mark result helpful" ${state.feedbackSent ? 'disabled' : ''}>
+                <svg viewBox="0 0 24 24" fill="${state.feedbackSent ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 1 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
                 </svg>
-              </button>
-              <button class="icon-action icon-action--inline" data-fb="0" aria-label="No, not helpful">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H17v12l-5 8a2 2 0 0 1-2-2z"/>
-                </svg>
+                <span>${state.feedbackSent ? 'Thanks' : 'Helpful?'}</span>
               </button>
             </div>`
       }
@@ -583,21 +608,23 @@ function renderResult() {
     state.guidanceOpen = !state.guidanceOpen;
     render();
   });
+  const gallery = app.querySelector('#gallery-btn');
+  if (gallery) gallery.addEventListener('click', () => {
+    state.galleryOpen = !state.galleryOpen;
+    render();
+  });
   const share = app.querySelector('#share-btn');
   if (share) share.addEventListener('click', () => shareResult(r));
   const report = app.querySelector('#report-btn');
   if (report) report.addEventListener('click', showReport);
   const privacy = app.querySelector('#privacy-btn');
-  if (privacy) privacy.addEventListener('click', () => { location.href = '/privacy.html'; });
-
-  app.querySelectorAll<HTMLButtonElement>('#fb button').forEach((b) => {
-    b.addEventListener('click', () => {
-      if (state.feedbackSent) return;
-      state.feedbackSent = true;
-      sendFeedback(r.request_id, b.dataset.fb === '1', r.verdict);
-      const fb = app.querySelector('#fb');
-      if (fb) fb.innerHTML = '<span>Thanks for the feedback.</span>';
-    });
+  if (privacy) privacy.addEventListener('click', showPrivacy);
+  const like = app.querySelector('#like-btn');
+  if (like) like.addEventListener('click', () => {
+    if (state.feedbackSent) return;
+    state.feedbackSent = true;
+    sendFeedback(r.request_id, true, r.verdict);
+    render();
   });
 }
 
@@ -618,6 +645,11 @@ async function shareResult(r: CheckResponse) {
 }
 
 function showReport() {
+  state.sub = 'report';
+  render();
+}
+
+function renderReport() {
   app.innerHTML = `${header()}
     <div class="body">
       <div class="section-label">Report to authorities</div>
@@ -629,7 +661,66 @@ function showReport() {
       <div class="hint">Reporting helps protect others. Keep the original screenshots as evidence.</div>
     </div>
     <div class="actions"><button class="btn ghost" id="back-res">Back to result</button></div>`;
-  app.querySelector('#back-res')!.addEventListener('click', () => render());
+  app.querySelector('#back-res')!.addEventListener('click', () => {
+    state.sub = null;
+    render();
+  });
+}
+
+function showPrivacy() {
+  state.sub = 'privacy';
+  render();
+}
+
+function renderPrivacy() {
+  app.innerHTML = `${header()}
+    <div class="body">
+      <h1 class="privacy-title">Privacy Notice</h1>
+      <p class="lede"><strong>modus</strong> screens message screenshots for scam indicators. This notice explains what happens to your data, in plain terms.</p>
+
+      <h2>What you send</h2>
+      <ul>
+        <li>Only the screenshot(s) you choose to submit (1–5 images).</li>
+        <li>We do not ask for accounts, names, phone numbers, or contact lists.</li>
+      </ul>
+
+      <h2>Redaction before analysis</h2>
+      <ul>
+        <li>You can draw black boxes over sensitive parts (names, numbers, balances) before submitting — these are burnt into the image pixels.</li>
+        <li>If server-side redaction is enabled, phone-number / email / OTP-like digit patterns may be automatically masked as a backstop.</li>
+        <li>If redaction tooling is unavailable, we warn you and let you decide whether to continue. We never silently proceed.</li>
+      </ul>
+
+      <h2>Who sees your images</h2>
+      <ul>
+        <li>Your (redacted) images are sent to our AI screening provider (OpenRouter, model <code>typesafe/jev-1.14</code>) to produce the Scam / Not Scam / Invalid verdict. Sending images to this provider is processing under the Data Privacy Act of 2012 (RA 10173), which is why we ask for your explicit consent first.</li>
+        <li>If you tap "Why is this a scam?", the same images may be sent to a second AI model that writes the explanation.</li>
+      </ul>
+
+      <h2>What we keep</h2>
+      <ul>
+        <li><strong>We do not store your images</strong> in v1. They are processed in memory and discarded after the verdict is returned.</li>
+        <li>We keep a small request log: verdict label, probabilities, timestamp, latency, and cost — <strong>no image bytes, no message content</strong>. This is for accuracy monitoring and cost accounting only.</li>
+        <li>Feedback taps are logged with the verdict, never with your images.</li>
+      </ul>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li>Consent is optional — without it, the check does not run.</li>
+        <li>You can withdraw consent at any time by unchecking the consent box; it is remembered only in your own browser (localStorage).</li>
+        <li>Redact as much as you like before submitting — the verdict works on whatever remains visible.</li>
+      </ul>
+
+      <h2>Contact</h2>
+      <p>Questions about this notice: contact the modus maintainer via the project repository.</p>
+
+      <p class="updated"><em>Last updated: 2026-11-11.</em></p>
+    </div>
+    <div class="actions"><button class="btn ghost" id="back-res">Back to result</button></div>`;
+  app.querySelector('#back-res')!.addEventListener('click', () => {
+    state.sub = null;
+    render();
+  });
 }
 
 function escapeHtml(s: string): string {
@@ -637,10 +728,21 @@ function escapeHtml(s: string): string {
 }
 
 function render() {
+  if (state.sub === 'report') { renderReport(); wireHome(); return; }
+  if (state.sub === 'privacy') { renderPrivacy(); wireHome(); return; }
   if (state.screen === 'add') renderAdd();
   else if (state.screen === 'redact') renderRedact();
   else if (state.screen === 'processing') renderProcessing();
   else renderResult();
+  wireHome();
+}
+
+function wireHome() {
+  const home = app.querySelector('#home-btn');
+  if (home) home.addEventListener('click', () => {
+    if (state.screen === 'add' && state.items.length === 0 && !state.result) return;
+    resetAll();
+  });
 }
 
 // ---- global paste + drag/drop (add screen) ----
@@ -668,4 +770,4 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-render();
+setScreen('add');

@@ -1,8 +1,19 @@
 # PRD: modus — PH scam detection & education PWA
 
-**Status:** Draft v0.3 — synced with JEV_INTEGRATION_HANDOFF.md (verified API contract); PWA-first; Tier-2 deferred to on-demand
-**Date:** 2026-11-10
+**Status:** Draft v0.4 — reconciled with the current F1 implementation; F2 and incomplete integrations are future scope
+**Date:** 2026-11-11
 **Owner:** DELL
+
+### Current implementation snapshot
+
+The repository currently implements the F1 screenshot checker, not the full product vision below. Treat the following as-built behavior as the baseline; planned requirements and release gaps are labeled separately.
+
+- **Available:** browser file picker, paste and drag/drop; up to five images; numbered order with move buttons; client-side manual redaction; Jev verdict, static next steps, share/report/helpful actions, and an invalid-result path that lets users add screenshots.
+- **Not currently available:** F2 scam-spotting game, submission corpus/storage, Android share target, and a user-facing camera-launch control. The camera file input exists but is not connected to a visible action. The manifest has no `share_target`.
+- **Redaction gap:** manual boxes are burned into images in the browser. The server OCR backstop is opt-in and off by default. The app has not yet been deployed to Vercel; test the backstop and its hosting limits before production deployment. Until verified, the flow does not guarantee that all PII is removed before provider transmission.
+- **Tier-2 gap:** the "Why is this a scam?" control is shown for scam verdicts, but Tier-2 is disabled by default. It is intended to be available for launch; enable and validate it before launch.
+- **Consent gap:** consent is required before analysis and stored in localStorage. The privacy statement should clearly explain that images are sent to OpenRouter; the in-app notice currently names the provider. Unchecking the box does not clear the stored value, despite the privacy copy saying consent can be withdrawn by unchecking.
+- **Validation gate:** the real-PH-corpus accuracy study is still pending. Contract and synthetic-pipeline checks do not establish classifier accuracy; this remains a public-launch gate, not a prerequisite to building the existing prototype.
 
 ---
 
@@ -15,15 +26,16 @@
 
 ## 2. Goals
 
-1. Improve scam detection for PH users via instant screenshot analysis.
-2. Public education via a gamified scam-spotting experience.
-3. Build a consented, PII-redacted corpus of PH scam conversations that feeds model improvement (long-term flywheel: check → game labels → training data).
+1. Provide PH users with a fast screenshot-based second opinion on suspicious conversations (F1, implemented prototype).
+2. Validate real-world PH-language scam detection and make privacy/consent behavior safe and accurate before public launch.
+3. Explore public education and a consented corpus as future work; the game → labels → training-data flywheel is not part of the current app.
 
 ## 3. Non-Goals (v1)
 
 - No user accounts / sign-in for core features.
 - No native Android app in v1 — **PWA/web-first**; native revisited only if validation shows share-sheet/redaction needs demand it.
-- No Tier-2 explanation call in the initial check — classification only; explanations gated behind an expand button (§6 F1).
+- No Tier-2 explanation call during the initial check. The current UI exposes an on-demand explanation control for scam verdicts, but the service is disabled by default and must be enabled and validated before it is represented as available.
+- No F2 game or corpus pipeline in the current F1 scope; these remain future features, not current MVP capabilities.
 - No public tagging of specific numbers or persons (deferred; defamation + SIM Registration Act exposure).
 - No RPG-style narrative game (deferred; marketing phase 2).
 - No real-time inbox integration / SMS interception (platform-restricted, privacy-heavy).
@@ -33,7 +45,7 @@
 
 - **Primary:** PH mobile users (mobile-browser-first, PWA) who receive suspicious SMS/Messenger/Viber messages and currently ask friends or FB groups "scam ba ito?"
 - **Secondary:** Family members checking on behalf of less tech-savvy relatives (OFW families, elderly).
-- **Tertiary (game):** Students / casual users who enjoy quiz content; the game is also the annotation workforce.
+- **Future (game):** Students / casual users who may enjoy quiz content; not served by the current app.
 
 ## 5. Competitive Landscape & Lessons
 
@@ -50,22 +62,24 @@
 
 ### F1 — Screenshot Scam Check (core)
 
-**Flow (web-first PWA):** user opens web app → adds 1–5 screenshots (file picker, paste, camera; Web Share Target on Android Chrome — **confirmed unsupported on iOS Safari** ([WebKit #194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), iOS users use the upload flow: save image → open PWA → add; share_target is a progressive enhancement, upload is the universal path) → PII redaction (placement **decision required** — ML Kit is native-only and unavailable in a PWA; v1 recommendation is server-side redaction in our backend *before* the Jev call, so raw images never reach OpenRouter — see §9, §12) → image preprocessing (§7 API constraints) → verdict in <5s → result screen. No signup, no account.
+**Current flow (web-first PWA):** user opens web app → accepts the consent checkbox → adds 1–5 screenshots (file picker, paste, or drag/drop) → manually draws redaction boxes, which are burned into the image in the browser → image preprocessing → Jev verdict → result screen. No signup or account. The privacy statement must clearly explain that screenshots are sent to OpenRouter; the current in-app notice names the provider. There is no wired camera-launch control or Android Web Share Target in the current app. A camera input element exists but is not reachable through a visible control.
+
+**Planned integration:** investigate and verify camera capture and Android Web Share Target before an Android launch; neither is currently wired. Web Share Target is unsupported on iOS Safari ([WebKit #194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so upload remains the universal fallback. The app is not yet deployed to Vercel; test the optional server-side redaction backstop in the intended hosting environment before production and do not promise complete redaction until verified (see §9).
 
 **Multi-screenshot input:**
 - Accept **1–5 screenshots** per check (MVP limit). One screenshot often cuts off a mobile thread; multi-input is a first-class path, not an edge case.
-- **Order = chronological, user-controlled.** Default to selection order; drag-to-reorder with numbered badges (1…n). No auto-sorting — timestamps are frequently cropped out.
+- **Order = chronological, user-controlled.** Default to selection order; the current UI uses numbered badges and move-earlier/move-later buttons (not drag-to-reorder). No auto-sorting — timestamps are frequently cropped out.
 - Guidance at upload: "Include the sender header (name/number) and as much of the thread as you can."
 - Limit rationale: Jev input cost scales linearly (**measured: 5 images ≈ $0.00025 total** — trivial), latency budget, mobile UI simplicity. Revisit limit based on Invalid-rate data.
 - `Invalid` / low-confidence verdicts CTA **"Add more screenshots"** rather than dead-ending.
 
 **Result screen contains:**
 1. **Verdict:** `Scam` / `Not Scam` / `Invalid` (insufficient evidence — blurry, cropped, no message content).
-2. **Confidence = Jev's top probability**, shown honestly ("Limited evidence" state below the **0.5 abstention threshold**, per isthisspam's pattern). Never display the API's `confidence` field — it is a distribution-concentration metric, not a scam probability.
+2. **Evidence state:** the current UI shows qualitative Filipino evidence text and does not display a numeric probability. "Sigurado" is understood by native Filipino speakers as highly confident; use it for the high-evidence state, not as a guarantee of correctness. Never present Jev's API `confidence` field as scam probability. Invalid results require more context.
 3. **What to do now:** static per-verdict templates (v1.0), including *verify via another channel* (call the official number, check with the original sender) — the follow-up action isthisspam's quiz lacks.
-4. **"Why is this a scam?" expand button → on-demand Tier-2 LLM call** (not part of the initial check) producing 2–4 red-flag bullets (🚩 Aura-style) + `scam_type`. **DECIDED (v1.0): button is free, no registration gate** — registration conflicts with the ease-of-use bar; revisit only at P4 accounts. Most checks won't expand → cost/latency stay minimal.
-5. **Context follow-up when Invalid/low-confidence:** ask for sender number, platform, or additional screenshots (multi-input flow above) rather than guessing.
-6. **CTAs:** Report to 1326 National Anti-Scam Hotline / PNP ACG; Share result; "Was this helpful?" feedback.
+4. **"Why is this a scam?"** intended for launch as an on-demand Tier-2 LLM call (not part of the initial check), producing 2–4 red-flag bullets and `scam_type`. It is free and requires no registration. The current UI shows the control for scam verdicts, but Tier-2 is disabled by default; enabling it and validating model/language quality are launch requirements.
+5. **Invalid/low-evidence follow-up:** the current Invalid path offers "Add more screenshots" and keeps existing images. Asking for sender/platform context is not implemented and remains a possible future improvement.
+6. **CTAs:** current non-Invalid results offer Report, Share, and helpful feedback; the Invalid result instead offers "Add more screenshots." Reporting currently shows static contact details.
 7. **Disclaimer:** AI may make mistakes; verify before acting.
 
 **Metadata schema (draft) — by layer:**
@@ -93,8 +107,9 @@
 
 Jev is non-generative: it returns **only** the typed choice (+ probabilities). Every field above Tier-1 must come from Tier-2 or static templates — never infer `scam_type` from Tier-1 output.
 
-### F2 — Scam or Not Scam (game)
+### F2 — Scam or Not Scam (future game; not implemented)
 
+- **Status:** Not present in the current app. Treat this as post-F1 validation scope, not as a shipped MVP feature.
 - Given a (redacted) screenshot **with scenario context** (who claims to be who, what preceded it), user chooses: **Scam 🚫 (block icon)** or **Not Scam 💬 (reply icon)**.
 - After answer: correct verdict + red-flag bullets + **"X% of users spotted this correctly"** (Aura-style social proof) + one-line lesson.
 - Corpus seeded from: manually cleaned FB-shared scam convos (user-submitted to us, not scraped), anonymized F1 submissions (with consent), and curated synthetic examples.
@@ -104,6 +119,8 @@ Jev is non-generative: it returns **only** the typed choice (+ probabilities). E
 - No account needed; optional local streak/score.
 
 ### UI Layout (both features — keep it simple)
+
+The F2 panel below is a future concept only; the current app contains F1 and has no game screen.
 
 Single column, no chrome, one action row:
 
@@ -129,19 +146,19 @@ F1 Check                    F2 Game
 
 F1 submissions (consented) → redacted corpus → F2 game items → human labels → training/eval data → better F1 verdicts → more users. User's separate PH-language LLM benchmarking repo plugs in here for model selection and scam-understanding evals.
 
-## 7. Architecture (draft)
+## 7. Architecture (as-built F1 and planned extensions)
 
 ```
 [PWA client — browser]
-  file picker / paste / camera / Web Share Target (1–5 images, user-ordered)
-  → PII redaction (placement DECISION REQUIRED — ML Kit is native-only;
-    v1 recommendation: server-side in our backend, before the Jev call)
+  file picker / paste / drag-drop (1–5 images, user-ordered)
+  → manual client-side redaction boxes (burned into image pixels)
   → image preprocessing (verified API constraints):
       webp/HEIC → PNG/JPEG only · EXIF rotate-then-strip (API does NOT apply EXIF)
       clamp sides to 256–1,568 px · total pixels 78,400–2,458,624
       ≤16 MiB/image · ≤32 MiB body · base64 data-URL encode
   → POST to backend — client NEVER calls OpenRouter directly (key is server-side only)
 [Backend — stateless]
+  → optional server OCR redaction backstop (off by default; Vercel hosting not yet tested)
   → build ordered `state` array: images only, chronological
       (D5: no scenario_context text in Tier-1 — the model judges what the user sees)
   → POST https://openrouter.ai/api/alpha/decisions
@@ -161,16 +178,17 @@ F1 submissions (consented) → redacted corpus → F2 game items → human label
   small generative LLM (model TBD from PH-language benchmark)
   → red_flags[], next_steps_detail[], scam_type, language, platform
 [Storage]
-  consented submissions → redacted corpus store → game item pipeline → training/eval sets
+  current F1: no image corpus or game pipeline
+  future: consented submissions → redacted corpus → game items → training/eval sets
 ```
 
-**OCR decision: resolved.** No OCR needed for classification — Jev accepts images natively and multi-image is verified live. Tesseract remains rejected (weak on Taglish chat screenshots). ML Kit is the reference tool for on-device redaction but is **native-only — unavailable in the PWA**, which makes redaction placement an open decision (§9, §12). Server-side OCR (Textract/Google Vision) stays a fallback only if redaction quality demands it.
+**OCR for classification:** not needed — Jev accepts images natively and multi-image is verified live. Tesseract is not used for classification. The current code has an optional Tesseract server redaction backstop, disabled by default; Vercel hosting has not yet been tested. Manual client redaction is the active layer; this is a release concern because it cannot ensure users covered every sensitive field.
 
 **Jev vs LLM-based classification: validated at contract level, not yet at accuracy level.** The live smoke test (Stage 0) verified endpoint, schema, image handling, probabilities, cost, and latency; Stage 1 proved the pipeline on a synthetic scaffold. **Tagalog/Taglish accuracy and real-corpus precision remain unverified** (handoff §8) — this is still the go/no-go gate for launch. The hybrid stands with one change: Tier-2 is now on-demand via the "Why?" button, not automatic.
 
 ### 7.1 Eval-First Model Study (P0 — separate repo)
 
-**Decision: finish the study before building the product.** The riskiest assumption is decision-model performance on common PH scams; the study gates the prototype. Lives in a **separate sibling repo** (research lifecycle, sensitive corpus with its own consent/redaction pipeline, plugs into the existing PH-language LLM benchmarking initiative). This repo stays product-only.
+**Decision: finish the study before public launch.** The F1 prototype already exists; the study gates claims and public release, not prototype development. The riskiest assumption remains decision-model performance on common PH scams. The study lives in a **separate sibling repo** (research lifecycle, sensitive corpus with its own consent/redaction pipeline, plugs into the existing PH-language LLM benchmarking initiative). This repo stays product-only.
 
 **Status (2026-11-10, per `JEV_INTEGRATION_HANDOFF.md`):** Stage 0 (live contract + cost/latency smoke) passed; Stage 1 (synthetic scaffold) passed — pipeline proven, classifier accuracy not. Stage 2 on a real PH corpus (this section's design) is pending and remains the launch gate.
 
@@ -231,9 +249,9 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 
 ## 9. Privacy & Legal Requirements
 
-- **RA 10173 (Data Privacy Act):** explicit consent before storing/training on submissions; privacy policy at launch; data minimization; retention limits; NPC registration assessment if volume grows. **Provider-transmission consent** is required: sending redacted images to OpenRouter is itself processing under the Act.
-- **Redaction before the Jev call is the default posture** — raw unredacted screenshots must never reach OpenRouter. Recommended architecture (§12.1): client-side redaction preview (user-drawn boxes) + server-side OSS digit-pattern backstop in our Vercel function, in-memory, before forwarding. Cloud redaction APIs rejected (third-party raw egress + cost). Redaction failure → **warn the user** (their call), never silently pass raw images through, never block without explanation.
-- **Retention:** raw uploads are not persisted beyond the request lifecycle by default; redacted images persist only with explicit corpus consent.
+- **RA 10173 (Data Privacy Act):** provider-transmission consent is required before images are sent to OpenRouter. A privacy policy, data minimization, retention limits, and NPC registration assessment if volume grows remain requirements.
+- **As-built redaction:** user-drawn boxes are burned into the image in the browser. Server OCR redaction is optional and off by default. The app has not yet been deployed to Vercel, so hosting compatibility and performance remain to be tested before production. Until the backstop and end-to-end redaction behavior are verified, do not claim all PII is removed before OpenRouter transmission. If optional redaction tooling is enabled but unavailable, the API warns and offers an acknowledgement flow rather than silently proceeding.
+- **Retention:** current F1 does not persist images as a corpus; uploaded images are processed for the request and also retained in the browser's in-memory session for the result/gallery and optional explanation request. Verify provider-side retention terms and document them before launch.
 - **RA 10175 (Cybercrime Prevention Act)** and **SIM Registration Act:** no public per-number accusations in v1; any future tagging must be aggregate-only ("47 people flagged this number") with reporter accountability (F3).
 - FB content: never scrape; the app becomes the submission channel. Corpus items require submitter consent + redaction.
 - Game items: zero real PII, hard requirement.
@@ -243,26 +261,27 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 
 - Time-to-verdict p95 < 5s; check completion rate > 80% (no signup friction).
 - Verdict quality: precision on Scam class ≥ 90% on held-out PH eval set (false accusations are costlier than misses); Invalid rate tracked, not suppressed.
-- Game: ≥ 3 items/session average; label agreement ≥ 80% on seeded items.
-- Flywheel: consented submission rate; corpus growth/week.
+- Game: future metric, applicable only after F2 launches (≥ 3 items/session average; label agreement ≥ 80% on seeded items).
+- Flywheel: future metric after corpus consent/storage is designed and implemented.
 - North-star (later): weekly checks per user; share-rate of results (viral loop).
 
 ## 11. Roadmap
 
-- **P0 — Eval-first study (separate repo, gates launch):** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy still pending and remains the go/no-go** (handoff §8). Includes the one-off multi-image ordering eyeball check against real captures.
-- **P1 — Prototype (prompt-to-creation, throwaway OK):** PWA: upload/paste → preprocess (§7 constraints) → Jev verdict → static next-step templates. Validate latency, cost, multi-screenshot flow, and redaction approach on ~100 real screenshots.
-- **P2 — MVP (web-first PWA):** F1 full result screen ("Why?" expand → Tier-2, context follow-ups, Report/Share CTAs) + F2 game with corpus-seeded items (§7.1 schema, human-authored explanations). Classifier-first launch rationale: the classifier alone is likely too thin to drive installs — the game is the engagement hook that gets first users testing. Android native deferred until PWA validates.
-- **P3 — Flywheel:** consented corpus pipeline, game-as-labeling, model evals via benchmarking repo, marketing push ("promise ng lover → scam… pero hindi ganyang scam ang hanap namin").
-- **P4 — Deferred:** F3 accounts + aggregate number tagging (revisit registration-gated explanations here), F4 training, F5 RPG game (Be Scam Ready-style), native Android app if warranted.
+- **P0 — F1 prototype (current):** implemented PWA screenshot flow, client preprocessing/redaction, Jev verdict, static next steps, and result actions. Not all planned integrations are wired; see the current implementation snapshot above.
+- **P1 — Release readiness:** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy remains pending and is a public-launch go/no-go** (handoff §8). Also test redaction in the intended hosting environment, ensure the privacy statement clearly discloses OpenRouter, fix consent withdrawal behavior, enable and validate Tier-2 for launch, and run the multi-image ordering check on real captures.
+- **P2 — F1 launch:** after release gates, ship the web-first checker with accurate privacy disclosures, validated verdict language, and reliable explanation availability.
+- **P3 — F2 and education:** F2 and the consented corpus remain intended future product scope, not part of the current F1 checker. Define timing, author its corpus/context, and establish safe, consented sourcing before building.
+- **Android launch readiness:** before an Android launch, investigate and verify camera capture and Android share-target integration; these are not currently wired and are not assumed to be needed for the current web-first F1 scope.
+- **P4 — Flywheel and deferred features:** only after privacy/legal design and validation, consider consented corpus storage, game-as-labeling, model training, accounts, aggregate number reporting, RPG game, and native Android.
 
 ## 12. Open Questions
 
-**Resolved:** platform = **web-first PWA** (native Android deferred); hosting = **Vercel** (decided — static frontend + serverless function backend, Hobby free tier; note 4.5MB function body limit → compress client-side per §7 clamps); Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability** (tune on dev, freeze, record); Tier-2 = **on-demand behind "Why?" button, free, no registration gate in v1** (decided); OCR = not needed for classification; name = **modus** (decided); Web Share Target on iOS = **confirmed unsupported** → progressive enhancement, upload flow is the universal path.
+**Resolved:** platform = **web-first PWA** (native Android deferred); planned hosting = **Vercel** (static frontend + serverless function backend; note body-size limits and client compression; app not yet deployed there); Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability**; Tier-2 intended to be **available on-demand at launch, free, and without registration**, but disabled by default in the current configuration; OCR is not used for classification; name = **modus**. Android share target and camera launch are not wired in the current app and need assessment before Android launch.
 
 **Open — decisions required:**
-1. ~~Redaction architecture~~ — **DECIDED: two-layer, all-OSS** (client manual boxes burnt pre-upload + server-side tesseract.js digit-pattern backstop in the Vercel function; cloud APIs rejected — cost + third-party raw egress). Full spec: `SPEC.md` §6. Residual: measure backstop OCR against Vercel Hobby `maxDuration` in P1 (client-side fallback defined).
-2. **Tier-2 model choice** — pending PH-language benchmark; latency budget (<5s end-to-end) can't be validated until picked.
-3. **Game corpus authoring:** ≥100 items with human-written explanations + scenario_context — who writes them, and is 100 the launch bar? (Stage 2 corpus build now underway in `modus_decisions_gate` — overlaps heavily; same schema.)
+1. **Redaction release posture:** test the optional server backstop and its compatibility/performance in the intended hosting environment before production; decide whether it meets the launch requirement or needs an alternative. Never imply complete automatic PII removal without verification.
+2. **Tier-2 model choice and validation** — pending PH-language benchmark; choose and enable a launch-ready model, then validate explanation quality and latency.
+3. **F2 timing and corpus authoring:** F2 remains intended future scope. Decide when to build it and, if approved, who writes its initial items and whether 100 items is the launch bar.
 4. **Data retention specifics:** how long redacted images persist without corpus consent; deletion/self-service removal flow.
 5. 1326 hotline / PNP ACG partnership or official referral link feasibility.
 

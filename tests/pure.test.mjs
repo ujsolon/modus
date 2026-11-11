@@ -18,6 +18,34 @@ test('redacts PH mobile numbers in all formats', () => {
   assert.ok(!targets.has('0:0'));
 });
 
+test('redacts PH numbers split across OCR words', () => {
+  // OCR splits "09171234567" into multiple words; joined text has spaces
+  const split47 = selectRedactionTargets([line(0, ['0917', '1234567'])]);
+  assert.ok(split47.has('0:0'));
+  assert.ok(split47.has('0:1'));
+
+  const split344 = selectRedactionTargets([line(0, ['091', '7123', '4567'])]);
+  assert.ok(split344.has('0:0'));
+  assert.ok(split344.has('0:1'));
+  assert.ok(split344.has('0:2'));
+
+  const withSpaces = selectRedactionTargets([line(0, ['0917', '123', '4567'])]);
+  assert.ok(withSpaces.has('0:0'));
+  assert.ok(withSpaces.has('0:1'));
+  assert.ok(withSpaces.has('0:2'));
+
+  // international prefix split
+  const intl = selectRedactionTargets([line(0, ['+63', '917', '1234567'])]);
+  assert.ok(intl.has('0:0'));
+  assert.ok(intl.has('0:1'));
+  assert.ok(intl.has('0:2'));
+});
+
+test('does not redact non-phone digit sequences', () => {
+  const targets = selectRedactionTargets([line(0, ['amount', '500', 'pesos'])]);
+  assert.equal(targets.size, 0);
+});
+
 test('redacts emails', () => {
   const targets = selectRedactionTargets([line(0, ['send', 'to', 'juan.dela-cruz+otp@mail.com.ph', 'pls'])]);
   assert.ok(targets.has('0:2'));

@@ -39,6 +39,7 @@ interface State {
   error: { message: string; code?: string; ackable?: boolean } | null;
   submitted: string[]; // data URLs sent (for Tier-2 re-send)
   feedbackSent: boolean;
+  checkGeneration: number;
 }
 
 const state: State = {
@@ -56,6 +57,7 @@ const state: State = {
   error: null,
   submitted: [],
   feedbackSent: false,
+  checkGeneration: 0,
 };
 
 const app = document.getElementById('app')!;
@@ -153,6 +155,7 @@ async function submitCheck(redactionAck = false) {
   state.explainOpen = false;
   state.guidanceOpen = false;
   state.feedbackSent = false;
+  const gen = ++state.checkGeneration;
   setScreen('processing');
 
   // burn boxes → export within budget
@@ -167,11 +170,16 @@ async function submitCheck(redactionAck = false) {
 
   try {
     const result = await checkImages(dataUrls, { provider_transmission: true }, { redactionAck });
+    if (gen !== state.checkGeneration) {
+      clearTimeout(slowTimer);
+      return;
+    }
     state.result = result;
     state.guidanceOpen = false;
     setScreen('result');
   } catch (e) {
     clearTimeout(slowTimer);
+    if (gen !== state.checkGeneration) return;
     if (e instanceof ApiRequestError && e.code === 'redaction_unavailable') {
       // warn-not-block: return to redact screen with an ack option
       state.screen = 'redact';
@@ -322,6 +330,8 @@ function renderAdd() {
           clearError();
           render();
         }
+      } else {
+        localStorage.removeItem(CONSENT_KEY);
       }
     });
   }
@@ -454,9 +464,10 @@ function renderProcessing() {
       <div class="spin"></div>
       <div>Analyzing your screenshot${state.items.length > 1 ? 's' : ''}…</div>
       <div class="slow" id="proc-slow"></div>
-      <button class="btn ghost" id="cancel-btn" style="max-width:200px">Cancel</button>
+      <button class="btn ghost" id="cancel-btn" style="max-width:200px" aria-label="Return to editing (analysis continues)">Edit redactions</button>
     </div>`;
   app.querySelector('#cancel-btn')!.addEventListener('click', () => {
+    state.checkGeneration++;
     state.screen = 'redact';
     render();
   });

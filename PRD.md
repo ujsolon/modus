@@ -12,8 +12,28 @@ The repository currently implements the F1 screenshot checker, not the full prod
 - **Not currently available:** F2 scam-spotting game, submission corpus/storage, Android share target, and a user-facing camera-launch control. The camera file input exists but is not connected to a visible action. The manifest has no `share_target`.
 - **Redaction gap:** manual boxes are burned into images in the browser. The server OCR backstop is opt-in and off by default. The app has not yet been deployed to Vercel; test the backstop and its hosting limits before production deployment. Until verified, the flow does not guarantee that all PII is removed before provider transmission.
 - **Tier-2 gap:** the "Why is this a scam?" control is shown for scam verdicts, but Tier-2 is disabled by default. It is intended to be available for launch; enable and validate it before launch.
-- **Consent gap:** consent is required before analysis and stored in localStorage. The privacy statement should clearly explain that images are sent to OpenRouter; the in-app notice currently names the provider. Unchecking the box does not clear the stored value, despite the privacy copy saying consent can be withdrawn by unchecking.
+- **Consent gap:** consent is required before analysis and stored in localStorage. The privacy statement should clearly explain that images are sent to OpenRouter; the in-app notice currently names the provider. Unchecking the box now clears the stored value (fixed 2026-11-11).
 - **Validation gate:** the real-PH-corpus accuracy study is still pending. Contract and synthetic-pipeline checks do not establish classifier accuracy; this remains a public-launch gate, not a prerequisite to building the existing prototype.
+
+### Code review results (2026-11-11)
+
+A code review across architecture, API/end-to-end behavior, and privacy/security identified 6 findings. 4 were fixed; 2 are accepted as v1 limitations.
+
+**Fixed:**
+
+| # | Finding | Fix |
+|---|---------|-----|
+| 3 | Tier-2 explanation endpoint had no spend or rate guard | Added `getDailyCost` pre-call check + `addDailyCost` post-call recording (shares daily cap with `/api/check`) |
+| 4 | Phone regex missed space/hyphen-formatted numbers and OCR word splits | Updated regex to `/(?:\+63[\s-]?\|0[\s-]?)?9(?:[\s-]?\d){9,10}/g`; handles compact, formatted, and OCR-split numbers. Added tests for all split patterns (27/27 passing) |
+| 5 | Cancel button didn't prevent late results from overwriting the UI | Replaced shared boolean with `checkGeneration` counter; each `submitCheck` call captures its generation and only applies results if it still matches. Relabeled button to "Edit redactions" with honest aria-label |
+| 6 | Unchecking consent didn't clear localStorage | Added `localStorage.removeItem(CONSENT_KEY)` on uncheck |
+
+**Accepted v1 limitations:**
+
+| # | Finding | Rationale |
+|---|---------|-----------|
+| 1 | Daily cost cap is not a hard cap (race condition, per-process memory without Redis) | In-memory cap is best-effort on serverless; OpenRouter account-level spend limit is the real backstop. Redis adds shared state but the same check-then-record race remains. Acceptable for low-traffic v1 launch |
+| 2 | OCR redaction backstop cannot process JPEG input (`PNG.sync.read` fails on JPEG) | Needs `sharp` swap, which must be tested in the actual Vercel deployment environment for bundling, cold start, and OCR time impact before implementing. Manual client-side redaction is the active layer; server backstop is opt-in and off by default |
 
 ---
 
@@ -268,7 +288,7 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 ## 11. Roadmap
 
 - **P0 — F1 prototype (current):** implemented PWA screenshot flow, client preprocessing/redaction, Jev verdict, static next steps, and result actions. Not all planned integrations are wired; see the current implementation snapshot above.
-- **P1 — Release readiness:** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy remains pending and is a public-launch go/no-go** (handoff §8). Also test redaction in the intended hosting environment, ensure the privacy statement clearly discloses OpenRouter, fix consent withdrawal behavior, enable and validate Tier-2 for launch, and run the multi-image ordering check on real captures.
+- **P1 — Release readiness:** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy remains pending and is a public-launch go/no-go** (handoff §8). Also test redaction in the intended hosting environment, ensure the privacy statement clearly discloses OpenRouter, enable and validate Tier-2 for launch (cost guard added), and run the multi-image ordering check on real captures. Consent withdrawal behavior is fixed (2026-11-11).
 - **P2 — F1 launch:** after release gates, ship the web-first checker with accurate privacy disclosures, validated verdict language, and reliable explanation availability.
 - **P3 — F2 and education:** F2 and the consented corpus remain intended future product scope, not part of the current F1 checker. Define timing, author its corpus/context, and establish safe, consented sourcing before building.
 - **Android launch readiness:** before an Android launch, investigate and verify camera capture and Android share-target integration; these are not currently wired and are not assumed to be needed for the current web-first F1 scope.

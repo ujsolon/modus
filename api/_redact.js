@@ -8,7 +8,7 @@
 // caller returns 422 redaction_unavailable → warn-not-block (SPEC.md §3).
 
 // --- PII detection patterns (PH context; port the phone pattern from runlog.py) ---
-const PHONE_RE = /(?:\+63|0)?9\d{9}(?:\d{2})?/g; // PH mobile, tolerant of formatting
+const PHONE_RE = /(?:\+63[\s-]?|0[\s-]?)?9(?:[\s-]?\d){9,10}/g; // PH mobile, tolerant of OCR word splits and formatting
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const OTP_KEYWORDS = /\b(otp|code|password|passcode|one[\s-]?time|pin|reference\s*no|ref\s*no)\b/i;
 const OTP_GROUP_RE = /\b\d{4,8}\b/g;

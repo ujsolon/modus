@@ -5,9 +5,10 @@
 // client re-sends the same preprocessed images (no server-side image retention).
 
 import { getConfig } from './_env.js';
-import { assertDataUrl } from './_jev.js';
+import { assertDataUrl, estimateCostUsd } from './_jev.js';
 import { json, badRequest, upstreamBusy } from './_response.js';
 import { DISCLAIMER, STATIC_SCAM_EXPLANATION } from './_templates.js';
+import { getDailyCost, addDailyCost } from './_store.js';
 
 const SYSTEM_PROMPT =
   'You are a scam-analysis assistant for Philippine users. Given conversation screenshot(s) ' +
@@ -42,6 +43,11 @@ export default async function handler(req, res) {
     try { assertDataUrl(url); } catch { return badRequest(res, 'Images must be PNG/JPEG data URLs.'); }
   }
   if (body.verdict !== 'scam') return badRequest(res, 'Explanations are only available for a scam verdict.');
+
+  // daily cost cap (shared with /api/check)
+  if ((await getDailyCost(cfg)) >= cfg.dailyCostCapUsd) {
+    return json(res, 429, { error: 'Daily cost limit reached. Try again tomorrow.' });
+  }
 
   const content = [{ type: 'text', text: 'Explain the red flags in these scam screenshot(s).' }];
   for (const url of images) content.push({ type: 'image_url', image_url: { url } });
@@ -80,6 +86,9 @@ export default async function handler(req, res) {
     const data = await r.json();
     const text = data?.choices?.[0]?.message?.content;
     const parsed = typeof text === 'string' ? JSON.parse(text) : text;
+    // record cost (shared daily cap with /api/check)
+    const costUsd = estimateCostUsd(data?.usage, cfg.pricePerMInput);
+    if (typeof costUsd === 'number') await addDailyCost(cfg, costUsd);
     return json(res, 200, { ...parsed, disclaimer: DISCLAIMER });
   } catch (e) {
     return upstreamBusy(res, 'Explanation unavailable right now. The verdict still stands.');

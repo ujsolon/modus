@@ -233,7 +233,7 @@ function consentBlock(): string {
       <div class="consent-text">
       <p>
       <input type="checkbox" id="consent" ${state.consent ? 'checked' : ''} />
-      I have read and agree to the <a href="/privacy.html" target="_blank" rel="noopener">Modus Privacy Policy</a></p>
+      I have read and agree to the <button type="button" class="link-btn" id="privacy-link">Modus Privacy Policy</button></p>
       ${needsConsent ? `<span class="consent-error">${escapeHtml(state.error!.message)}</span>` : ''}
     </div>
   </label>`;
@@ -325,6 +325,8 @@ function renderAdd() {
       }
     });
   }
+  const privacyLink = app.querySelector('#privacy-link');
+  if (privacyLink) privacyLink.addEventListener('click', showPrivacy);
 
   // per-card tools
   app.querySelectorAll<HTMLElement>('.photo-card').forEach((card) => {
@@ -365,7 +367,7 @@ function renderRedact() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="direction" data-autofocus tabindex="-1">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
+      <div class="direction" data-autofocus tabindex="-1">Drag on an image to cover names, numbers, or addresses.</div>
       <div class="photos">${cards}</div>
       ${ackBar}
     </div>
@@ -574,9 +576,7 @@ function renderResult() {
                 </svg>
                 <span>Privacy</span>
               </button>
-            </div>
-            <div class="feedback" id="fb">
-              <button class="like-btn" id="like-btn" aria-label="Mark result helpful" ${state.feedbackSent ? 'disabled' : ''}>
+              <button class="icon-action" id="like-btn" aria-label="Mark result helpful" ${state.feedbackSent ? 'disabled' : ''}>
                 <svg viewBox="0 0 24 24" fill="${state.feedbackSent ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 1 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
                 </svg>

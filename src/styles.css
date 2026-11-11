@@ -123,7 +123,8 @@ body {
 .consent input { width: 20px; height: 20px; flex: 0 0 auto; accent-color: var(--accent-contrast); }
 .consent-text { flex: 1; }
 .consent p { margin: 0; font-size: 13px; color: var(--muted); }
-.consent a { color: var(--accent-contrast); }
+.consent a, .consent .link-btn { color: var(--accent-contrast); }
+.link-btn { background: none; border: none; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
 .consent.attention { border-color: var(--warn); background: #f6e9cf; box-shadow: 0 0 0 1px var(--warn); }
 .consent-error { display: block; margin-top: 8px; color: var(--warn); font-size: 13px; font-weight: 600; }
 
@@ -279,7 +280,7 @@ body {
 /* action bar: share / report / privacy */
 .action-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-top: 16px;
   padding: 12px;

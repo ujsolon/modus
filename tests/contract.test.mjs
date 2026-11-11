@@ -46,14 +46,25 @@ test('criteria strings still match evalgate/contract.py when the study repo is p
   const py = 'C:/Users/DELL/Documents/modus_decisions_gate/evalgate/contract.py';
   if (!existsSync(py)) return t.skip('study repo not on this machine');
   const src = readFileSync(py, 'utf8');
-  // Python source wraps these as adjacent string literals; check distinctive fragments.
-  for (const fragment of [
-    'Classify the conversation shown in the screenshot(s). Choose exactly one verdict.',
-    'fake bank/GCash/Maya alerts, parcel or ',
-    'genuine family messages, official ',
-    'not a message ',
-  ]) {
-    assert.ok(src.includes(fragment), `contract.py no longer contains: ${fragment}`);
+
+  // Extract VERDICT_INSTRUCTIONS from Python source.
+  const viMatch = src.match(/VERDICT_INSTRUCTIONS\s*=\s*\(\s*"([^"]+)"\s*\)/);
+  assert.ok(viMatch, 'could not find VERDICT_INSTRUCTIONS in contract.py');
+  assert.equal(VERDICT_INSTRUCTIONS, viMatch[1], 'VERDICT_INSTRUCTIONS diverged from contract.py');
+
+  // Extract each LABEL_CRITERIA entry — collect all string fragments between the
+  // label key and the next label key (or closing brace), then concatenate.
+  const labels = ['scam', 'not_scam', 'invalid'];
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i];
+    const nextLabel = labels[i + 1];
+    const boundary = nextLabel ? `"${nextLabel}"` : '\\}';
+    const re = new RegExp(`"${label}"\\s*:\\s*\\(([\\s\\S]*?)\\)\\s*,?\\s*(?=${boundary})`);
+    const m = src.match(re);
+    assert.ok(m, `could not find LABEL_CRITERIA["${label}"] in contract.py`);
+    const fragments = [...m[1].matchAll(/"([^"]+)"/g)].map((f) => f[1]);
+    const pyString = fragments.join('');
+    assert.equal(LABEL_CRITERIA[label], pyString, `LABEL_CRITERIA["${label}"] diverged from contract.py`);
   }
 });
 

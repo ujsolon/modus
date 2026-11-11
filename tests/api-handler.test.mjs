@@ -1,0 +1,274 @@
+// API handler tests: /api/check, /api/explain, /api/feedback.
+// Uses mock mode (MOCK_JEV=1) — no real API calls, no billing.
+// Run: npm test
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import checkHandler from '../api/check.js';
+import explainHandler from '../api/explain.js';
+import feedbackHandler from '../api/feedback.js';
+
+const TINY_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12P4DwQACfsB/eRkLQ0AAAAASUVORK5CYII=';
+
+function makeRes() {
+  return {
+    statusCode: 0,
+    body: null,
+    status(n) { this.statusCode = n; return this; },
+    json(obj) { this.body = obj; return this; },
+  };
+}
+
+function makeReq(body, method = 'POST') {
+  return { method, body };
+}
+
+const validConsent = { provider_transmission: true };
+
+function setEnv(overrides = {}) {
+  process.env.MOCK_JEV = '1';
+  process.env.MOCK_VERDICT = overrides.mockVerdict || 'scam';
+  process.env.DAILY_COST_CAP_USD = overrides.costCap || '5';
+  process.env.REDACTION_BACKSTOP_ENABLED = overrides.backstop || '0';
+  process.env.TIER2_ENABLED = overrides.tier2 || '0';
+  if (overrides.apiKey) process.env.OPENROUTER_API_KEY = overrides.apiKey;
+  else delete process.env.OPENROUTER_API_KEY;
+}
+
+beforeEach(() => {
+  process.env.MOCK_JEV = '1';
+  process.env.MOCK_VERDICT = 'scam';
+  process.env.DAILY_COST_CAP_USD = '5';
+  process.env.REDACTION_BACKSTOP_ENABLED = '0';
+  process.env.TIER2_ENABLED = '0';
+  delete process.env.OPENROUTER_API_KEY;
+});
+
+// ---- /api/check: input validation ----
+
+test('check: rejects non-POST', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq({}, 'GET'), res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.error.code, 'bad_request');
+});
+
+test('check: rejects missing body', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq(null), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('check: rejects no images', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [], consent: validConsent }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('check: rejects more than 5 images', async () => {
+  setEnv();
+  const res = makeRes();
+  const images = Array(6).fill(TINY_PNG);
+  await checkHandler(makeReq({ images, consent: validConsent }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error.message, /At most 5/);
+});
+
+test('check: rejects non-PNG/JPEG data URL', async () => {
+  setEnv();
+  const res = makeRes();
+  const badUrl = 'data:image/webp;base64,UklGRlYAAABXQVZF';
+  await checkHandler(makeReq({ images: [badUrl], consent: validConsent }), res);
+  assert.equal(res.statusCode, 422);
+  assert.equal(res.body.error.code, 'image_constraint');
+});
+
+test('check: rejects oversized image (>16 MiB decoded)', async () => {
+  setEnv();
+  const res = makeRes();
+  const bigB64 = 'A'.repeat(Math.ceil((17 * 1024 * 1024 * 4) / 3));
+  const bigUrl = `data:image/png;base64,${bigB64}`;
+  await checkHandler(makeReq({ images: [bigUrl], consent: validConsent }), res);
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body.error.message, /16 MiB/);
+});
+
+// ---- /api/check: consent ----
+
+test('check: rejects missing consent', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG] }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error.message, /consent/i);
+});
+
+test('check: rejects wrong consent shape', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: { provider_transmission: false } }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('check: rejects consent with wrong type', async () => {
+  setEnv();
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: { provider_transmission: 'yes' } }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+// ---- /api/check: daily cost cap ----
+
+test('check: returns 503 when daily cost cap is reached', async () => {
+  setEnv({ costCap: '0' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.error.code, 'daily_limit');
+});
+
+// ---- /api/check: mock verdict pipeline ----
+
+test('check: scam verdict — correct response shape', async () => {
+  setEnv({ mockVerdict: 'scam' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  const b = res.body;
+  assert.equal(b.verdict, 'scam');
+  assert.equal(typeof b.request_id, 'string');
+  assert.equal(b.evidence_state, 'high');
+  assert.ok(Array.isArray(b.next_steps));
+  assert.ok(b.next_steps.length >= 2);
+  assert.equal(typeof b.disclaimer, 'string');
+  assert.equal(b.mock, true);
+  assert.equal(b.limitation, null);
+  assert.ok(b.top_probability >= 0);
+});
+
+test('check: not_scam verdict — includes limitation', async () => {
+  setEnv({ mockVerdict: 'not_scam' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'not_scam');
+  assert.equal(typeof res.body.limitation, 'string');
+  assert.ok(res.body.limitation.length > 0);
+});
+
+test('check: invalid verdict', async () => {
+  setEnv({ mockVerdict: 'invalid' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'invalid');
+});
+
+test('check: lowconf verdict → abstention maps to invalid', async () => {
+  setEnv({ mockVerdict: 'lowconf' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'invalid');
+  assert.equal(res.body.evidence_state, 'limited');
+});
+
+test('check: refusal verdict → invalid', async () => {
+  setEnv({ mockVerdict: 'refusal' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'invalid');
+  assert.equal(res.body.evidence_state, 'limited');
+});
+
+test('check: multi-image request works', async () => {
+  setEnv({ mockVerdict: 'scam' });
+  const res = makeRes();
+  const images = [TINY_PNG, TINY_PNG, TINY_PNG];
+  await checkHandler(makeReq({ images, consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'scam');
+  assert.ok(typeof res.body.cost_usd === 'number');
+  assert.ok(res.body.cost_usd > 0);
+});
+
+// ---- /api/check: redaction backstop ----
+
+test('check: redaction unavailable without ack → 422', async () => {
+  setEnv({ backstop: '1' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 422);
+  assert.equal(res.body.error.code, 'redaction_unavailable');
+});
+
+test('check: redaction unavailable with ack → proceeds', async () => {
+  setEnv({ backstop: '1' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent, redaction_ack: true }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'scam');
+});
+
+// ---- /api/explain ----
+
+test('explain: rejects non-POST', async () => {
+  setEnv();
+  const res = makeRes();
+  await explainHandler(makeReq({}, 'GET'), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('explain: disabled tier-2 returns static explanation for scam', async () => {
+  setEnv({ tier2: '0' });
+  const res = makeRes();
+  await explainHandler(makeReq({ verdict: 'scam', images: [TINY_PNG] }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.static, true);
+  assert.ok(Array.isArray(res.body.red_flags));
+  assert.ok(res.body.red_flags.length >= 2);
+  assert.equal(typeof res.body.disclaimer, 'string');
+});
+
+test('explain: disabled tier-2 rejects non-scam verdict', async () => {
+  setEnv({ tier2: '0' });
+  const res = makeRes();
+  await explainHandler(makeReq({ verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+// ---- /api/feedback ----
+
+test('feedback: accepts valid feedback', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123', helpful: true, verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.ok, true);
+});
+
+test('feedback: rejects missing request_id', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ helpful: true }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('feedback: rejects missing helpful field', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123' }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('feedback: rejects non-boolean helpful', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123', helpful: 'yes' }), res);
+  assert.equal(res.statusCode, 400);
+});

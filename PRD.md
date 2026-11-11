@@ -36,6 +36,19 @@ A code review across architecture, API/end-to-end behavior, and privacy/security
 | 1 | Daily cost cap is not a hard cap (race condition, per-process memory without Redis) | In-memory cap is best-effort on serverless; OpenRouter account-level spend limit is the real backstop. Redis adds shared state but the same check-then-record race remains. Acceptable for low-traffic v1 launch |
 | 2 | OCR redaction backstop cannot process JPEG input (`PNG.sync.read` fails on JPEG) | Needs `sharp` swap, which must be tested in the actual Vercel deployment environment for bundling, cold start, and OCR time impact before implementing. Manual client-side redaction is the active layer; server backstop is opt-in and off by default |
 
+### Testing & correctness review (2026-11-11)
+
+The existing suite covers parser/verdict rules, retry classification, cost estimation, redaction target selection, and image-dimension calculations. It does not yet exercise the API handlers or the main browser flows.
+
+| # | Coverage gap | Status / next step |
+|---|--------------|--------------------|
+| 1 | API handler tests: request validation, consent, cost cap, redaction acknowledgement, and verdict/error branches | **In progress.** Add focused handler tests using mock mode and stubbed dependencies; avoid live provider calls. |
+| 2 | Browser flow tests: upload, screen transitions, consent persistence, focus, and redaction interactions | **Deferred until after the deck.** Manual browser checks are the interim validation. |
+| 3 | Image pipeline behavior: pixel verification for `burnBoxes` and budget/format behavior for `fitToBudget` | **Deferred until after the deck.** Current dimension-math tests and live API checks do not cover these pixel/export guarantees. |
+| 4 | OCR result → bounding-box mapping and image re-encoding | **Open; deferred until after the deck.** Current tests cover target-selection rules only; add focused coverage when the OCR path is next changed or hardened. |
+| 5 | Contract parity check currently compares selected fragments rather than complete strings | **Quick fix in progress:** compare the complete criteria strings against a canonical fixture or source. |
+| 6 | E2E smoke script uses a machine-specific absolute fixture path | **Quick fix in progress:** accept a fixture path through a CLI argument or environment variable. |
+
 ---
 
 ## 1. Problem & Context

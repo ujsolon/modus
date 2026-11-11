@@ -24,3 +24,6 @@ runs/
 Thumbs.db
 .idea/
 .vscode/
+
+# tesseract - local
+eng.traineddata

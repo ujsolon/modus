@@ -32,6 +32,8 @@ interface State {
   explain: ExplainResponse | null;
   explainLoading: boolean;
   explainError: string | null;
+  explainOpen: boolean;
+  guidanceOpen: boolean;
   error: { message: string; code?: string; ackable?: boolean } | null;
   submitted: string[]; // data URLs sent (for Tier-2 re-send)
   feedbackSent: boolean;
@@ -45,6 +47,8 @@ const state: State = {
   explain: null,
   explainLoading: false,
   explainError: null,
+  explainOpen: false,
+  guidanceOpen: false,
   error: null,
   submitted: [],
   feedbackSent: false,
@@ -57,9 +61,17 @@ function setScreen(s: Screen) {
   state.screen = s;
   render();
   // Land each screen at its guidance, not at a stale scroll/focus position.
-  const body = app.querySelector<HTMLElement>('.body');
-  if (body) body.scrollTop = 0;
-  app.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+  requestAnimationFrame(() => {
+    const target = app.querySelector<HTMLElement>('[data-autofocus]');
+    const body = app.querySelector<HTMLElement>('.body');
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (body) body.scrollTop = 0;
+      target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (body) {
+      body.scrollTop = 0;
+    }
+  });
 }
 function setError(message: string, code?: string, ackable = false) {
   state.error = { message, code, ackable };
@@ -133,6 +145,8 @@ async function submitCheck(redactionAck = false) {
   clearError();
   state.explain = null;
   state.explainError = null;
+  state.explainOpen = false;
+  state.guidanceOpen = false;
   state.feedbackSent = false;
   setScreen('processing');
 
@@ -149,6 +163,7 @@ async function submitCheck(redactionAck = false) {
   try {
     const result = await checkImages(dataUrls, { provider_transmission: true }, { redactionAck });
     state.result = result;
+    state.guidanceOpen = result.verdict === 'scam';
     setScreen('result');
   } catch (e) {
     clearTimeout(slowTimer);
@@ -175,6 +190,7 @@ async function runExplain() {
   render();
   try {
     state.explain = await explainImages(state.submitted, state.result.verdict);
+    state.explainOpen = true;
   } catch (e) {
     state.explainError = e instanceof Error ? e.message : 'Explanation unavailable right now.';
   } finally {
@@ -188,6 +204,8 @@ function resetAll() {
   state.result = null;
   state.explain = null;
   state.explainError = null;
+  state.explainOpen = false;
+  state.guidanceOpen = false;
   state.submitted = [];
   state.feedbackSent = false;
   clearError();
@@ -238,9 +256,9 @@ function renderAdd() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="photos" id="photos">${cards}</div>
       ${empty}
-      <div class="hint">Include the sender header (name/number) and as much of the thread as you can. Add screenshots in conversation order (1 = earliest).</div>
+      ${state.items.length > 0 ? '<div class="hint">Include the sender header (name/number) and as much of the thread as you can. Add screenshots in conversation order (1 = earliest).</div>' : ''}
+      <div class="photos" id="photos">${cards}</div>
       ${consentBlock()}
     </div>
     <div class="actions">
@@ -331,8 +349,7 @@ function renderRedact() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="section-label" data-autofocus tabindex="-1">Black out anything sensitive</div>
-      <div class="hint">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
+      <div class="section-label" data-autofocus tabindex="-1">Black out anything sensitive</div>      <div class="hint">Drag on an image to cover names, numbers, or addresses. We also auto-blank phone numbers and codes on our server before analysis.</div>
       <div class="photos">${cards}</div>
       ${ackBar}
     </div>
@@ -438,6 +455,12 @@ function evidenceText(r: CheckResponse): string {
   if (r.evidence_state === 'moderate') return 'Some uncertainty — more context would help.';
   return 'Limited evidence.';
 }
+function evidenceLevel(r: CheckResponse): string {
+  if (r.verdict === 'invalid') return 'low';
+  if (r.evidence_state === 'high') return 'high';
+  if (r.evidence_state === 'moderate') return 'moderate';
+  return 'low';
+}
 
 function renderResult() {
   const r = state.result!;
@@ -446,40 +469,90 @@ function renderResult() {
 
   const explainBlock = !isScam
     ? ''
-    : state.explain
-      ? `<div class="card"><h3>Why this looks like a scam</h3>
-          ${state.explain.note ? `<div class="hint explain-note">${escapeHtml(state.explain.note)}</div>` : ''}
-          <ul class="flags">${state.explain.red_flags.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
-          ${state.explain.scam_type ? `<div class="hint">Type: ${escapeHtml(state.explain.scam_type)} · Platform: ${escapeHtml(state.explain.platform || 'unknown')}</div>` : ''}
-        </div>`
-      : state.explainLoading
-        ? `<div class="card"><h3>Why this looks like a scam</h3><div class="hint">Working…</div></div>`
-        : state.explainError
-          ? `<div class="card"><h3>Why this looks like a scam</h3><div class="limit">${escapeHtml(state.explainError)}</div></div>`
-          : `<button class="btn ghost why-btn" id="why-btn">Why is this a scam?</button>`;
+    : `<div class="accordion ${state.explainOpen ? 'open' : ''}" id="explain-acc">
+        <button class="accordion-header" id="why-btn">
+          <span>Why is this a scam?</span>
+          <span class="accordion-caret"></span>
+        </button>
+        ${state.explainOpen
+          ? `<div class="accordion-body">${
+              state.explain
+                ? `<div class="card">
+                    ${state.explain.note ? `<div class="hint explain-note">${escapeHtml(state.explain.note)}</div>` : ''}
+                    <ul class="flags">${state.explain.red_flags.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
+                    ${state.explain.scam_type ? `<div class="hint">Type: ${escapeHtml(state.explain.scam_type)} · Platform: ${escapeHtml(state.explain.platform || 'unknown')}</div>` : ''}
+                  </div>`
+                : state.explainLoading
+                  ? `<div class="card"><div class="hint">Loading…</div></div>`
+                  : state.explainError
+                    ? `<div class="card"><div class="limit">${escapeHtml(state.explainError)}</div></div>`
+                    : `<div class="card"><div class="hint">Loading…</div></div>`
+            }</div>`
+          : ''}
+      </div>`;
+
+  const guidanceBlock = isScam
+    ? `<div class="accordion ${state.guidanceOpen ? 'open' : ''}" id="guidance-acc">
+        <button class="accordion-header" id="guidance-btn">
+          <span>What to do now</span>
+          <span class="accordion-caret"></span>
+        </button>
+        ${state.guidanceOpen
+          ? `<div class="accordion-body"><div class="card"><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div></div>`
+          : ''}
+      </div>`
+    : `<div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>`;
 
   app.innerHTML = `${header()}
     <div class="body">
       <div class="verdict ${vm.cls}" data-autofocus tabindex="-1">
         <div class="v">${vm.label}</div>
-        <div class="ev">${evidenceText(r)}</div>
+        <div class="ev" data-evidence="${evidenceLevel(r)}">${evidenceText(r)}</div>
       </div>
       ${r.limitation ? `<div class="card"><div class="limit">${escapeHtml(r.limitation)}</div></div>` : ''}
+      ${guidanceBlock}
       ${explainBlock}
-      <div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>
       ${
         r.verdict === 'invalid'
-          ? `<button class="btn primary why-btn" id="addmore-btn">Add more screenshots</button>`
-          : `<div class="row-btns">
-              <button class="btn ghost" id="share-btn">Share result</button>
-              <button class="btn ghost" id="report-btn">Report it</button>
+          ? `<button class="btn primary" id="addmore-btn">Add more screenshots</button>`
+          : `<div class="action-bar">
+              <button class="icon-action" id="share-btn" aria-label="Share result">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+                </svg>
+                <span>Share</span>
+              </button>
+              <button class="icon-action" id="report-btn" aria-label="Report to authorities">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 22V4a1 1 0 0 1 1-1h11l-2 4 2 4H5"/>
+                  <path d="M4 22h12"/>
+                </svg>
+                <span>Report</span>
+              </button>
+              <button class="icon-action" id="privacy-btn" aria-label="Privacy information">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2 4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6l-8-4z"/>
+                  <path d="M9 12l2 2 4-4"/>
+                </svg>
+                <span>Privacy</span>
+              </button>
+            </div>
+            <div class="feedback" id="fb">
+              <span id="fb-info">Was this helpful?</span>
+              <button class="icon-action icon-action--inline" data-fb="1" aria-label="Yes, helpful">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H7V10l5-8a2 2 0 0 1 2 2z"/>
+                </svg>
+              </button>
+              <button class="icon-action icon-action--inline" data-fb="0" aria-label="No, not helpful">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H17v12l-5 8a2 2 0 0 1-2-2z"/>
+                </svg>
+              </button>
             </div>`
       }
-      <div class="feedback" id="fb">
-        <span>Was this helpful?</span>
-        <button data-fb="1">👍</button>
-        <button data-fb="0">👎</button>
-      </div>
       <div class="disclaim">${escapeHtml(r.disclaimer)}</div>
     </div>
     <div class="actions">
@@ -497,11 +570,25 @@ function renderResult() {
       setScreen('add');
     });
   const why = app.querySelector('#why-btn');
-  if (why) why.addEventListener('click', runExplain);
+  if (why) why.addEventListener('click', () => {
+    if (state.explain) {
+      state.explainOpen = !state.explainOpen;
+      render();
+    } else if (!state.explainLoading) {
+      runExplain();
+    }
+  });
+  const guidance = app.querySelector('#guidance-btn');
+  if (guidance) guidance.addEventListener('click', () => {
+    state.guidanceOpen = !state.guidanceOpen;
+    render();
+  });
   const share = app.querySelector('#share-btn');
   if (share) share.addEventListener('click', () => shareResult(r));
   const report = app.querySelector('#report-btn');
   if (report) report.addEventListener('click', showReport);
+  const privacy = app.querySelector('#privacy-btn');
+  if (privacy) privacy.addEventListener('click', () => { location.href = '/privacy.html'; });
 
   app.querySelectorAll<HTMLButtonElement>('#fb button').forEach((b) => {
     b.addEventListener('click', () => {

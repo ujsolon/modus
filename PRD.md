@@ -42,12 +42,20 @@ The existing suite covers parser/verdict rules, retry classification, cost estim
 
 | # | Coverage gap | Status / next step |
 |---|--------------|--------------------|
-| 1 | API handler tests: request validation, consent, cost cap, redaction acknowledgement, and verdict/error branches | **In progress.** Add focused handler tests using mock mode and stubbed dependencies; avoid live provider calls. |
+| 1 | API handler tests: request validation, consent, cost cap, redaction acknowledgement, and verdict/error branches | **Done (2026-11-12).** `tests/api-handler.test.mjs`: 25 tests across /api/check, /api/explain, /api/feedback using mock mode — no live provider calls. |
 | 2 | Browser flow tests: upload, screen transitions, consent persistence, focus, and redaction interactions | **Deferred until after the deck.** Manual browser checks are the interim validation. |
-| 3 | Image pipeline behavior: pixel verification for `burnBoxes` and budget/format behavior for `fitToBudget` | **Deferred until after the deck.** Current dimension-math tests and live API checks do not cover these pixel/export guarantees. |
+| 3 | Image pipeline behavior: pixel verification for `burnBoxes` and budget/format behavior for `fitToBudget` | **Partially done (2026-11-12).** `fitToBudget` budget/floor/throw behavior now has mock-canvas tests. `burnBoxes` pixel verification still deferred until after the deck. |
 | 4 | OCR result → bounding-box mapping and image re-encoding | **Open; deferred until after the deck.** Current tests cover target-selection rules only; add focused coverage when the OCR path is next changed or hardened. |
-| 5 | Contract parity check currently compares selected fragments rather than complete strings | **Quick fix in progress:** compare the complete criteria strings against a canonical fixture or source. |
-| 6 | E2E smoke script uses a machine-specific absolute fixture path | **Quick fix in progress:** accept a fixture path through a CLI argument or environment variable. |
+| 5 | Contract parity check currently compares selected fragments rather than complete strings | **Done (2026-11-12).** Test now extracts and compares the complete Python criteria strings (adjacent-literal concatenation) against the JS exports. |
+| 6 | E2E smoke script uses a machine-specific absolute fixture path | **Done (2026-11-12).** `scripts/e2e-check.mjs` accepts the image path via CLI arg or `E2E_IMAGE` env var, with the old path as fallback. |
+
+### Performance & reliability review (2026-11-12)
+
+| # | Finding | Resolution |
+|---|---------|-----------|
+| 1 | `fitToBudget` final fallback could return an over-budget payload (no size check after last downscale) | **Fixed.** Progressive downscale re-checks the encoded size after every step and stops at the smallest dimensions that still satisfy Jev's MIN_SIDE (256) and MIN_AREA (78,400) constraints; throws a clear user-facing error if the budget is unreachable. `submitCheck` surfaces the error on the redact screen. Covered by 3 new tests. |
+| 2 | OCR + retries could exceed the serverless `maxDuration` (per-attempt 60s timeout × 3 attempts + backoff) | **Fixed.** Function-level deadline (`FUNCTION_BUDGET_MS`, default 55s under the 60s `maxDuration`): OCR gets a reserved budget (`OCR_BUDGET_MS`, 15s, checked per image); each provider attempt's timeout is clamped to the remaining budget minus a 2s response reserve; an attempt only starts if ≥ `MIN_ATTEMPT_MS` (5s) remains; backoff sleeps only when the budget still covers a full subsequent attempt. Same deadline applied to `/api/explain` via `AbortSignal.timeout`. Vercel plan check: Hobby supports up to 300s function duration (Vercel docs, Aug 2026), so `maxDuration: 60` is safe. **Pre-production gate: test the timeout paths with `REDACTION_BACKSTOP_ENABLED=1` in the Vercel environment.** |
+| 3 | Full-resolution image decode before dimension clamping creates browser memory pressure on low-end phones | **Deferred until after the deck.** Fix requires `createImageBitmap` resize options (inconsistent browser support) and cross-browser testing. |
 
 ---
 

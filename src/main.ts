@@ -160,7 +160,16 @@ async function submitCheck(redactionAck = false) {
 
   // burn boxes → export within budget
   const burned = state.items.map((it) => burnBoxes(it.canvas, it.boxes));
-  const dataUrls = fitToBudget(burned);
+  let dataUrls: string[];
+  try {
+    dataUrls = fitToBudget(burned);
+  } catch (e) {
+    if (gen !== state.checkGeneration) return;
+    state.screen = 'redact';
+    setError(e instanceof Error ? e.message : 'Could not compress the screenshots enough to upload.');
+    render();
+    return;
+  }
   state.submitted = dataUrls;
 
   const slowTimer = setTimeout(() => {

@@ -27,6 +27,9 @@ function getBody(req) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');
   const cfg = getConfig();
+  // Same function-level deadline approach as /api/check: the single Tier-2 call
+  // must fit inside the remaining budget (vercel.json maxDuration is the hard limit).
+  const deadline = Date.now() + cfg.functionBudgetMs;
   if (!cfg.tier2Enabled || !cfg.tier2Model) {
     const body = getBody(req);
     if (body?.verdict && body.verdict !== 'scam') {
@@ -53,9 +56,11 @@ export default async function handler(req, res) {
   for (const url of images) content.push({ type: 'image_url', image_url: { url } });
 
   try {
+    const remaining = Math.max(cfg.minAttemptMs, deadline - Date.now() - 2000);
     const r = await fetch(cfg.baseUrl.replace(/\/+$/, '') + '/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(remaining),
       body: JSON.stringify({
         model: cfg.tier2Model,
         messages: [

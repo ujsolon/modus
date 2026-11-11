@@ -54,6 +54,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');
   const cfg = getConfig();
   const requestId = crypto.randomUUID();
+  // Function-level deadline: OCR, all provider attempts, backoff, and response
+  // handling must fit inside this budget (vercel.json maxDuration is the hard
+  // platform limit; this leaves headroom for the response path).
+  const deadline = Date.now() + cfg.functionBudgetMs;
+  const RESPONSE_RESERVE_MS = 2000;
 
   const body = getBody(req);
   if (!body) return badRequest(res, 'Request body must be JSON.');
@@ -82,8 +87,10 @@ export default async function handler(req, res) {
   if ((await getDailyCost(cfg)) >= cfg.dailyCostCapUsd) return dailyLimit(res);
 
   // --- Layer-2 redaction backstop (SPEC.md §6.2) ---
+  // OCR gets its own reserve; whatever is left goes to the provider loop.
   let analysisImages = images;
-  const redaction = await redactImages(images, cfg);
+  const ocrDeadline = Math.min(deadline - RESPONSE_RESERVE_MS, Date.now() + cfg.ocrBudgetMs);
+  const redaction = await redactImages(images, cfg, ocrDeadline);
   if (redaction.unavailable && !body.redaction_ack) {
     return redactionUnavailable(
       res,
@@ -102,8 +109,11 @@ export default async function handler(req, res) {
       return upstreamBusy(res, 'Server is missing an OpenRouter key (or MOCK_JEV should be enabled).');
     }
     for (let attempt = 0; attempt < cfg.maxAttempts; attempt++) {
+      // Never start an attempt that cannot finish inside the remaining budget.
+      const remaining = deadline - RESPONSE_RESERVE_MS - Date.now();
+      if (remaining < cfg.minAttemptMs) break;
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), cfg.timeoutMs);
+      const timer = setTimeout(() => ac.abort(), Math.min(cfg.timeoutMs, remaining));
       let r;
       try {
         r = await decideOnce(cfg, analysisImages, { signal: ac.signal });
@@ -132,15 +142,23 @@ export default async function handler(req, res) {
         return upstreamBusy(res, 'Analysis service configuration error.');
       }
       if (isRetryable(r.status) && attempt < cfg.maxAttempts - 1) {
-        await sleep(backoffSeconds(attempt) * 1000);
-        continue;
+        const backoffMs = backoffSeconds(attempt) * 1000;
+        // Sleep only if the budget still covers the backoff plus a full attempt.
+        if (deadline - RESPONSE_RESERVE_MS - Date.now() - backoffMs >= cfg.minAttemptMs) {
+          await sleep(backoffMs);
+          continue;
+        }
       }
-      attemptResult = r; // non-retryable or attempts exhausted
+      attemptResult = r; // non-retryable, attempts exhausted, or budget exhausted
       break;
     }
   }
 
-  if (!attemptResult || attemptResult.status !== 200 || !attemptResult.payload) {
+  if (!attemptResult) {
+    // Budget exhausted before an attempt could finish (slow OCR or repeated retries).
+    return upstreamBusy(res, 'Analysis timed out before a result could be produced. Please try again.');
+  }
+  if (attemptResult.status !== 200 || !attemptResult.payload) {
     return upstreamBusy(res, `Analysis service busy (status ${lastStatus}). Please try again.`);
   }
 

@@ -21,6 +21,13 @@ export function getConfig(env = process.env) {
     dailyCostCapUsd: num(env.DAILY_COST_CAP_USD, 5),
     maxAttempts: num(env.JEV_MAX_ATTEMPTS, 3),
     timeoutMs: num(env.JEV_TIMEOUT_MS, 60000),
+    // Total wall-clock budget inside the serverless function. Must stay under
+    // vercel.json maxDuration (60s) with headroom for response handling.
+    functionBudgetMs: num(env.FUNCTION_BUDGET_MS, 55000),
+    // Reserve for the OCR redaction backstop; the provider loop gets what's left.
+    ocrBudgetMs: num(env.OCR_BUDGET_MS, 15000),
+    // An attempt is only started if at least this much budget remains.
+    minAttemptMs: num(env.MIN_ATTEMPT_MS, 5000),
     pricePerMInput: num(env.JEV_PRICE_PER_M_INPUT, 0.042),
     backstopEnabled: bool(env.REDACTION_BACKSTOP_ENABLED, false),
     tier2Enabled: bool(env.TIER2_ENABLED, false),

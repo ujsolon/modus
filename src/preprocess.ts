@@ -102,8 +102,32 @@ function totalChars(urls: string[]): number {
   return urls.reduce((a, u) => a + u.length, 0);
 }
 
+// Smallest scale factor for which w×h still satisfies Jev's MIN_SIDE and
+// MIN_AREA constraints; ≥ 1 means the canvas cannot shrink further.
+function floorScale(w: number, h: number): number {
+  return Math.max(MIN_SIDE / Math.min(w, h), Math.sqrt(MIN_AREA / (w * h)));
+}
+
+function downscaleTowardFloor(c: HTMLCanvasElement): HTMLCanvasElement | null {
+  const scale = Math.max(0.75, floorScale(c.width, c.height));
+  if (scale >= 0.999) return null;
+  const w = Math.round(c.width * scale);
+  const h = Math.round(c.height * scale);
+  if (Math.min(w, h) < MIN_SIDE || w * h < MIN_AREA) return null; // rounding broke the floor
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(c, 0, 0, w, h);
+  return out;
+}
+
 // Export canvases to data URLs, staying under the body budget via a
-// PNG→JPEG→downscale ladder (SPEC.md §5). Returns PNG/JPEG data URLs only.
+// PNG→JPEG→progressive-downscale ladder (SPEC.md §5). Every step re-checks the
+// actual encoded size; downscaling stops at the smallest dimensions that still
+// satisfy Jev's side/area constraints. Throws if the budget is unreachable —
+// never returns an over-budget payload.
 export function fitToBudget(canvases: HTMLCanvasElement[]): string[] {
   let urls = canvases.map((c) => c.toDataURL('image/png'));
   if (totalChars(urls) <= BODY_BUDGET_CHARS) return urls;
@@ -113,16 +137,23 @@ export function fitToBudget(canvases: HTMLCanvasElement[]): string[] {
     if (totalChars(urls) <= BODY_BUDGET_CHARS) return urls;
   }
 
-  // last resort: downscale each by 0.75 and re-export JPEG
-  const scaled = canvases.map((c) => {
-    const out = document.createElement('canvas');
-    out.width = Math.max(MIN_SIDE, Math.round(c.width * 0.75));
-    out.height = Math.max(MIN_SIDE, Math.round(c.height * 0.75));
-    const ctx = out.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(c, 0, 0, out.width, out.height);
-    return out;
-  });
-  urls = scaled.map((c) => c.toDataURL('image/jpeg', 0.6));
-  return urls;
+  let current = canvases;
+  for (;;) {
+    let shrank = false;
+    current = current.map((c) => {
+      const next = downscaleTowardFloor(c);
+      if (next) {
+        shrank = true;
+        return next;
+      }
+      return c;
+    });
+    if (!shrank) break;
+    urls = current.map((c) => c.toDataURL('image/jpeg', 0.6));
+    if (totalChars(urls) <= BODY_BUDGET_CHARS) return urls;
+  }
+
+  throw new Error(
+    'These screenshots are too large to upload even after compression. Remove one screenshot or capture a smaller area.',
+  );
 }

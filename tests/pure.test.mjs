@@ -1,9 +1,9 @@
-// Pure-rule tests: Layer-2 redaction targeting + client dimension math.
+// Pure-rule tests: Layer-2 redaction targeting + client dimension math + budget export.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { selectRedactionTargets } from '../api/_redact.js';
-import { computeTargetDims } from '../src/preprocess.ts';
+import { computeTargetDims, fitToBudget } from '../src/preprocess.ts';
 
 // ---- selectRedactionTargets ----
 
@@ -104,4 +104,80 @@ test('invalid inputs are rejected', () => {
   for (const [w, h] of [[0, 100], [100, -5], [NaN, 300], [Infinity, 300]]) {
     assert.ok('error' in computeTargetDims(w, h), `${w}x${h}`);
   }
+});
+
+// ---- fitToBudget (mock canvas; encoded size modeled as width×height×factor) ----
+
+function installMockDocument(bytesPerPixel) {
+  const created = [];
+  const makeCtx = () => ({
+    set imageSmoothingQuality(_v) {},
+    drawImage() {},
+  });
+  globalThis.document = {
+    createElement: () => {
+      const c = {
+        width: 0,
+        height: 0,
+        getContext: makeCtx,
+        toDataURL: (fmt, q) => {
+          const quality = fmt === 'image/jpeg' ? (q ?? 0.92) : 1;
+          const len = Math.round(c.width * c.height * bytesPerPixel * quality);
+          return `data:${fmt};base64,${'x'.repeat(len)}`;
+        },
+      };
+      created.push(c);
+      return c;
+    },
+  };
+  return created;
+}
+
+function mockCanvas(w, h) {
+  const created = globalThis.document.createElement('canvas');
+  created.width = w;
+  created.height = h;
+  return created;
+}
+
+test('fitToBudget returns PNG unchanged when under budget', () => {
+  installMockDocument(0.01); // tiny encodes
+  const c = mockCanvas(800, 600);
+  const urls = fitToBudget([c]);
+  assert.equal(urls.length, 1);
+  assert.ok(urls[0].startsWith('data:image/png'));
+  const total = urls.reduce((n, u) => n + u.length, 0);
+  assert.ok(total <= 3_900_000);
+  delete globalThis.document;
+});
+
+test('fitToBudget downscales to JPEG until under budget, never exceeding it', () => {
+  // bpp=4: 1568² JPEG even at q0.5 ≈ 4.9M chars → forces the downscale path
+  const created = installMockDocument(4);
+  const c = mockCanvas(1568, 1568);
+  const urls = fitToBudget([c]);
+  const total = urls.reduce((n, u) => n + u.length, 0);
+  assert.ok(total <= 3_900_000, `over budget: ${total}`);
+  assert.ok(urls[0].startsWith('data:image/jpeg'));
+  assert.ok(created.some((x) => x.width > 0 && x.width < 1568), 'expected a downscaled canvas');
+  delete globalThis.document;
+});
+
+test('fitToBudget stops at the Jev dimension/area floor and throws when unreachable', () => {
+  // bpp=50: even at the 280x280 floor, two JPEG q0.6 images ≈ 4.7M chars > budget
+  const created = installMockDocument(50);
+  const a = mockCanvas(1568, 1568);
+  const b = mockCanvas(1568, 1568);
+  assert.throws(() => fitToBudget([a, b]), /too large to upload/i);
+  // every intermediate canvas must satisfy MIN_SIDE=256 and MIN_AREA=78400,
+  // and the descent must have reached the exact floor (280x280 = 78400)
+  let reachedFloor = false;
+  for (const canvas of created) {
+    if (canvas.width === 0) continue; // allocated but unused
+    assert.ok(Math.min(canvas.width, canvas.height) >= 256, `side below floor: ${canvas.width}x${canvas.height}`);
+    assert.ok(canvas.width * canvas.height >= 78400, `area below floor: ${canvas.width}x${canvas.height}`);
+    if (canvas.width * canvas.height === 78400) reachedFloor = true;
+  }
+  assert.ok(reachedFloor, 'downscale never reached the MIN_AREA floor');
+  delete globalThis.document;
 });

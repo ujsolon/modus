@@ -122,7 +122,7 @@ async function redactOne(dataUrl, worker) {
 
 // Main entry. cfg.backstopEnabled=false → passthrough (skipped). Enabled but
 // libs missing / OCR error → { unavailable:true, reason } for warn-not-block.
-export async function redactImages(dataUrls, cfg) {
+export async function redactImages(dataUrls, cfg, deadlineMs = Infinity) {
   if (!cfg.backstopEnabled) {
     return { images: dataUrls, skipped: true, unavailable: false, note: 'backstop disabled (Layer-1 client boxing only)' };
   }
@@ -136,6 +136,9 @@ export async function redactImages(dataUrls, cfg) {
     const out = [];
     let totalRedacted = 0;
     for (const url of dataUrls) {
+      if (Date.now() >= deadlineMs) {
+        return { images: dataUrls, skipped: false, unavailable: true, reason: 'redaction timed out' };
+      }
       const r = await redactOne(url, worker);
       out.push(r.url);
       totalRedacted += r.redacted;

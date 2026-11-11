@@ -1,0 +1,23 @@
+{
+  "name": "modus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "modus — PH scam detection & education PWA (v1.0: F1 screenshot scam check)",
+  "scripts": {
+    "build": "vite build",
+    "start": "node scripts/dev-server.mjs",
+    "dev": "vite",
+    "dev:api": "node scripts/dev-server.mjs --api-only",
+    "test": "node --test tests/",
+    "preview": "vite preview"
+  },
+  "optionalDependencies": {
+    "pngjs": "^7.0.0",
+    "tesseract.js": "^5.1.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^6.0.3"
+  }
+}

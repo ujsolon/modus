@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>modus — Privacy</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b1220; color: #e2e8f0;
+           max-width: 42rem; margin: 0 auto; padding: 1.5rem; line-height: 1.6; }
+    h1, h2 { color: #f8fafc; }
+    a { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Notice</h1>
+  <p><strong>modus</strong> screens message screenshots for scam indicators. This notice explains
+  what happens to your data, in plain terms.</p>
+
+  <h2>What you send</h2>
+  <ul>
+    <li>Only the screenshot(s) you choose to submit (1–5 images).</li>
+    <li>We do not ask for accounts, names, phone numbers, or contact lists.</li>
+  </ul>
+
+  <h2>Redaction before analysis</h2>
+  <ul>
+    <li>You can draw black boxes over sensitive parts (names, numbers, balances)
+        before submitting — these are burnt into the image pixels.</li>
+    <li>If server-side redaction is enabled, phone-number / email / OTP-like digit
+        patterns may be automatically masked as a backstop.</li>
+    <li>If redaction tooling is unavailable, we warn you and let you decide whether
+        to continue. We never silently proceed.</li>
+  </ul>
+
+  <h2>Who sees your images</h2>
+  <ul>
+    <li>Your (redacted) images are sent to our AI screening provider
+        (OpenRouter, model <code>typesafe/jev-1.14</code>) to produce the
+        Scam / Not Scam / Invalid verdict. Sending images to this provider is
+        processing under the Data Privacy Act of 2012 (RA 10173), which is why
+        we ask for your explicit consent first.</li>
+    <li>If you tap "Why is this a scam?", the same images may be sent to a
+        second AI model that writes the explanation.</li>
+  </ul>
+
+  <h2>What we keep</h2>
+  <ul>
+    <li><strong>We do not store your images</strong> in v1. They are processed
+        in memory and discarded after the verdict is returned.</li>
+    <li>We keep a small request log: verdict label, probabilities, timestamp,
+        latency, and cost — <strong>no image bytes, no message content</strong>.
+        This is for accuracy monitoring and cost accounting only.</li>
+    <li>Feedback taps (👍 / 👎) are logged with the verdict, never with your images.</li>
+  </ul>
+
+  <h2>Your choices</h2>
+  <ul>
+    <li>Consent is optional — without it, the check does not run.</li>
+    <li>You can withdraw consent at any time by unchecking the consent box;
+        it is remembered only in your own browser (localStorage).</li>
+    <li>Redact as much as you like before submitting — the verdict works on
+        whatever remains visible.</li>
+  </ul>
+
+  <h2>Contact</h2>
+  <p>Questions about this notice: contact the modus maintainer via the project
+  repository.</p>
+
+  <p><em>Last updated: 2026-11-11.</em></p>
+</body>
+</html>

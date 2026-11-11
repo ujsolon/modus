@@ -13,6 +13,7 @@ The repository currently implements the F1 screenshot checker, not the full prod
 - **Redaction gap:** manual boxes are burned into images in the browser. The server OCR backstop is opt-in and off by default. The app has not yet been deployed to Vercel; test the backstop and its hosting limits before production deployment. Until verified, the flow does not guarantee that all PII is removed before provider transmission.
 - **Tier-2 gap:** the "Why is this a scam?" control is shown for scam verdicts, but Tier-2 is disabled by default. It is intended to be available for launch; enable and validate it before launch.
 - **Consent gap:** consent is required before analysis and stored in localStorage. The privacy statement should clearly explain that images are sent to OpenRouter; the in-app notice currently names the provider. Unchecking the box now clears the stored value (fixed 2026-11-11).
+- **Open accessibility finding:** redaction currently requires pointer-dragging on a canvas. Canvas labels do not provide keyboard access to draw, position, or adjust redaction boxes. Add and test a keyboard-accessible redaction method before claiming the redaction flow is accessible.
 - **Validation gate:** the real-PH-corpus accuracy study is still pending. Contract and synthetic-pipeline checks do not establish classifier accuracy; this remains a public-launch gate, not a prerequisite to building the existing prototype.
 
 ### Code review results (2026-11-11)
@@ -304,6 +305,7 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 3. **F2 timing and corpus authoring:** F2 remains intended future scope. Decide when to build it and, if approved, who writes its initial items and whether 100 items is the launch bar.
 4. **Data retention specifics:** how long redacted images persist without corpus consent; deletion/self-service removal flow.
 5. 1326 hotline / PNP ACG partnership or official referral link feasibility.
+6. **Keyboard-accessible redaction:** add a non-pointer method to select and adjust redaction regions, then verify the complete flow with keyboard-only use and assistive technology.
 
 ## 13. References
 

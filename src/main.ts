@@ -232,7 +232,7 @@ function header(): string {
 
 function errorBanner(): string {
   if (!state.error || state.error.code === 'consent_required') return '';
-  return `<div class="error-banner">${escapeHtml(state.error.message)}</div>`;
+  return `<div class="error-banner" role="alert">${escapeHtml(state.error.message)}</div>`;
 }
 
 function consentBlock(): string {
@@ -261,7 +261,7 @@ function renderAdd() {
           <button class="chip" data-act="right" ${i === state.items.length - 1 ? 'disabled' : ''} aria-label="Move later">→</button>
           <button class="chip danger" data-act="del" aria-label="Remove">✕</button>
         </div>
-        <canvas data-canvas="${it.id}"></canvas>
+        <canvas data-canvas="${it.id}" aria-label="Screenshot ${i + 1}"></canvas>
       </div>`,
     )
     .join('');
@@ -365,7 +365,7 @@ function renderRedact() {
           <button class="chip" data-act="undo">↶ Undo</button>
           <button class="chip danger" data-act="clear">Clear</button>
         </div>
-        <canvas data-canvas="${it.id}"></canvas>
+        <canvas data-canvas="${it.id}" aria-label="Screenshot ${i + 1} — drag to redact"></canvas>
       </div>`,
     )
     .join('');
@@ -455,7 +455,16 @@ function wireRedact(canvas: HTMLCanvasElement, item: ImageItem) {
     }
   };
   canvas.addEventListener('pointerup', commit);
-  canvas.addEventListener('pointercancel', commit);
+  canvas.addEventListener('pointercancel', (ev: PointerEvent) => {
+    start = null;
+    live = null;
+    paintItem(canvas, item);
+    try {
+      canvas.releasePointerCapture(ev.pointerId);
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
 function renderProcessing() {
@@ -463,7 +472,7 @@ function renderProcessing() {
     <div class="proc">
       <div class="spin"></div>
       <div>Analyzing your screenshot${state.items.length > 1 ? 's' : ''}…</div>
-      <div class="slow" id="proc-slow"></div>
+      <div class="slow" id="proc-slow" aria-live="polite"></div>
       <button class="btn ghost" id="cancel-btn" style="max-width:200px" aria-label="Return to editing (analysis continues)">Edit redactions</button>
     </div>`;
   app.querySelector('#cancel-btn')!.addEventListener('click', () => {
@@ -479,10 +488,10 @@ function verdictMeta(v: string): { label: string; cls: string } {
   return { label: "CAN'T TELL YET", cls: 'invalid' };
 }
 function evidenceText(r: CheckResponse): string {
-  if (r.verdict === 'invalid') return 'Hindi sigurado — kailangan ng karagdagang konteksto.';
-  if (r.evidence_state === 'high') return 'Sigurado.';
-  if (r.evidence_state === 'moderate') return 'Siguro.';
-  return 'Hindi sigurado.';
+  if (r.verdict === 'invalid') return '<span lang="fil">Hindi sigurado</span> — kailangan ng karagdagang konteksto.';
+  if (r.evidence_state === 'high') return '<span lang="fil">Sigurado.</span>';
+  if (r.evidence_state === 'moderate') return '<span lang="fil">Siguro.</span>';
+  return '<span lang="fil">Hindi sigurado.</span>';
 }
 function evidenceLevel(r: CheckResponse): string {
   if (r.verdict === 'invalid') return 'low';
@@ -504,12 +513,12 @@ function renderResult() {
   const explainBlock = !isScam
     ? ''
     : `<div class="accordion ${state.explainOpen ? 'open' : ''}" id="explain-acc">
-        <button class="accordion-header" id="why-btn">
+        <button class="accordion-header" id="why-btn" aria-expanded="${state.explainOpen}" aria-controls="explain-body">
           <span>Why is this a scam?</span>
           <span class="accordion-caret"></span>
         </button>
         ${state.explainOpen
-          ? `<div class="accordion-body">${
+          ? `<div class="accordion-body" id="explain-body">${
               state.explain
                 ? `<div class="card">
                     ${state.explain.note ? `<div class="hint explain-note">${escapeHtml(state.explain.note)}</div>` : ''}
@@ -527,12 +536,12 @@ function renderResult() {
 
   const guidanceBlock = isScam
     ? `<div class="accordion ${state.guidanceOpen ? 'open' : ''}" id="guidance-acc">
-        <button class="accordion-header" id="guidance-btn">
+        <button class="accordion-header" id="guidance-btn" aria-expanded="${state.guidanceOpen}" aria-controls="guidance-body">
           <span>What to do now</span>
           <span class="accordion-caret"></span>
         </button>
         ${state.guidanceOpen
-          ? `<div class="accordion-body"><div class="card"><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div></div>`
+          ? `<div class="accordion-body" id="guidance-body"><div class="card"><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div></div>`
           : ''}
       </div>`
     : `<div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>`;
@@ -548,12 +557,12 @@ function renderResult() {
       ${explainBlock}
       ${state.submitted.length > 0
         ? `<div class="accordion ${state.galleryOpen ? 'open' : ''}" id="gallery-acc">
-            <button class="accordion-header" id="gallery-btn">
+            <button class="accordion-header" id="gallery-btn" aria-expanded="${state.galleryOpen}" aria-controls="gallery-body">
               <span>Submitted screenshots</span>
               <span class="accordion-caret"></span>
             </button>
             ${state.galleryOpen
-              ? `<div class="accordion-body">
+              ? `<div class="accordion-body" id="gallery-body">
                   <div class="gallery-grid">
                     ${state.submitted.map((src, i) => `<img class="gallery-thumb" src="${src}" alt="Screenshot ${i + 1}" />`).join('')}
                   </div>
@@ -616,6 +625,7 @@ function renderResult() {
     if (state.explain) {
       state.explainOpen = !state.explainOpen;
       render();
+      app.querySelector<HTMLElement>('#why-btn')?.focus();
     } else if (!state.explainLoading) {
       runExplain();
     }
@@ -624,11 +634,13 @@ function renderResult() {
   if (guidance) guidance.addEventListener('click', () => {
     state.guidanceOpen = !state.guidanceOpen;
     render();
+    app.querySelector<HTMLElement>('#guidance-btn')?.focus();
   });
   const gallery = app.querySelector('#gallery-btn');
   if (gallery) gallery.addEventListener('click', () => {
     state.galleryOpen = !state.galleryOpen;
     render();
+    app.querySelector<HTMLElement>('#gallery-btn')?.focus();
   });
   const share = app.querySelector('#share-btn');
   if (share) share.addEventListener('click', () => shareResult(r));
@@ -664,6 +676,7 @@ async function shareResult(r: CheckResponse) {
 function showReport() {
   state.sub = 'report';
   render();
+  requestAnimationFrame(() => app.querySelector<HTMLElement>('#back-res')?.focus());
 }
 
 function renderReport() {
@@ -681,12 +694,14 @@ function renderReport() {
   app.querySelector('#back-res')!.addEventListener('click', () => {
     state.sub = null;
     render();
+    requestAnimationFrame(() => app.querySelector<HTMLElement>('[data-autofocus]')?.focus());
   });
 }
 
 function showPrivacy() {
   state.sub = 'privacy';
   render();
+  requestAnimationFrame(() => app.querySelector<HTMLElement>('#back-res')?.focus());
 }
 
 function renderHelp() {
@@ -706,7 +721,7 @@ function renderHelp() {
       <h2>2. Redact sensitive info</h2>
       <ul>
         <li>On the next screen, drag on the image to black out anything private — names, phone numbers, bank account numbers, balances.</li>
-        <li>We also auto-blank phone numbers and OTP codes on our server as a backstop.</li>
+        <li>We may also auto-blank phone numbers and OTP codes on our server as a backstop, if enabled.</li>
         <li>The redacted image is what gets analyzed — not the original.</li>
       </ul>
 
@@ -727,6 +742,7 @@ function renderHelp() {
   app.querySelector('#back-res')!.addEventListener('click', () => {
     state.sub = null;
     render();
+    requestAnimationFrame(() => app.querySelector<HTMLElement>('[data-autofocus]')?.focus());
   });
 }
 
@@ -778,6 +794,7 @@ function renderPrivacy() {
   app.querySelector('#back-res')!.addEventListener('click', () => {
     state.sub = null;
     render();
+    requestAnimationFrame(() => app.querySelector<HTMLElement>('[data-autofocus]')?.focus());
   });
 }
 
@@ -806,6 +823,7 @@ function wireHome() {
   if (help) help.addEventListener('click', () => {
     state.sub = 'help';
     render();
+    requestAnimationFrame(() => app.querySelector<HTMLElement>('#back-res')?.focus());
   });
 }
 

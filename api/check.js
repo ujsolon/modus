@@ -3,6 +3,7 @@
 // which both the Vercel Node runtime and scripts/dev-server.mjs provide.
 
 import { getConfig } from './_env.js';
+import { getBody } from './_body.js';
 import { LABELS } from './_criteria.js';
 import {
   assertDataUrl,
@@ -31,18 +32,6 @@ import {
 const MAX_IMAGES = 5;
 const MAX_DECODED_BYTES_PER_IMAGE = 16 * 1024 * 1024; // handoff §3
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function getBody(req) {
-  const b = req.body;
-  if (typeof b === 'string') {
-    try {
-      return JSON.parse(b);
-    } catch {
-      return null;
-    }
-  }
-  return b && typeof b === 'object' ? b : null;
-}
 
 function approxDecodedBytes(dataUrl) {
   const comma = dataUrl.indexOf(',');

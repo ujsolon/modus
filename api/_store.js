@@ -15,31 +15,32 @@ function initRedis(cfg) {
   redis = { url: cfg.redisUrl.replace(/\/$/, ''), token: cfg.redisToken };
 }
 
-async function redisIncrByFloat(key, amount, cfg) {
-  // Upstash REST: POST {url}/command with a Redis command array.
+// Upstash REST: POST {url}/command with a Redis command array. HTTP failures
+// and error bodies throw instead of yielding undefined — a broken Redis must
+// never be mistaken for zero cost (fail-closed: the handler surfaces a 500).
+async function redisCommand(command) {
   const r = await fetch(`${redis.url}/command`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${redis.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(['INCRBYFLOAT', key, String(amount)]),
+    body: JSON.stringify(command),
   });
+  if (!r.ok) throw new Error(`Redis HTTP ${r.status}`);
   const j = await r.json();
-  return Number.parseFloat(j?.result ?? '0');
+  if (j?.error) throw new Error(`Redis error: ${j.error}`);
+  return j?.result;
+}
+
+async function redisIncrByFloat(key, amount) {
+  const result = await redisCommand(['INCRBYFLOAT', key, String(amount)]);
+  const n = Number.parseFloat(result);
+  if (!Number.isFinite(n)) throw new Error(`Redis INCRBYFLOAT returned non-numeric result: ${result}`);
+  return n;
 }
 async function redisExpire(key, seconds) {
-  await fetch(`${redis.url}/command`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${redis.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(['EXPIRE', key, String(seconds)]),
-  });
+  await redisCommand(['EXPIRE', key, String(seconds)]);
 }
 async function redisGet(key) {
-  const r = await fetch(`${redis.url}/command`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${redis.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(['GET', key]),
-  });
-  const j = await r.json();
-  return j?.result;
+  return redisCommand(['GET', key]);
 }
 
 // Add a measured cost; returns the running daily total (USD).
@@ -48,7 +49,7 @@ export async function addDailyCost(cfg, usd) {
   const day = todayUtc();
   if (redis) {
     const key = `modus:cost:${day}`;
-    const total = await redisIncrByFloat(key, usd, cfg);
+    const total = await redisIncrByFloat(key, usd);
     if (total === usd) await redisExpire(key, 48 * 3600); // first write of the day
     return total;
   }
@@ -63,14 +64,20 @@ export async function addDailyCost(cfg, usd) {
 export async function getDailyCost(cfg) {
   initRedis(cfg);
   const day = todayUtc();
-  if (redis) return Number.parseFloat((await redisGet(`modus:cost:${day}`)) ?? '0');
+  if (redis) {
+    const raw = await redisGet(`modus:cost:${day}`);
+    if (raw === null || raw === undefined) return 0; // key absent — no cost yet
+    const n = Number.parseFloat(raw);
+    if (!Number.isFinite(n)) throw new Error(`Redis cost key returned non-numeric value: ${raw}`);
+    return n;
+  }
   return mem.dayKey === day ? mem.costUsd : 0;
 }
 
 export async function incrAmbiguous(cfg) {
   initRedis(cfg);
   const day = todayUtc();
-  if (redis) return redisIncrByFloat(`modus:ambiguous:${day}`, 1, cfg);
+  if (redis) return redisIncrByFloat(`modus:ambiguous:${day}`, 1);
   mem.ambiguous += 1;
   return mem.ambiguous;
 }
@@ -81,16 +88,8 @@ export async function logRequest(cfg, row) {
   initRedis(cfg);
   if (redis) {
     const key = 'modus:reqlog';
-    await fetch(`${redis.url}/command`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${redis.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(['LPUSH', key, JSON.stringify(row)]),
-    });
-    await fetch(`${redis.url}/command`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${redis.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(['LTRIM', key, '0', '999']),
-    });
+    await redisCommand(['LPUSH', key, JSON.stringify(row)]);
+    await redisCommand(['LTRIM', key, '0', '999']);
     return;
   }
   mem.logs.unshift(row);

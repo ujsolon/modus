@@ -2,16 +2,9 @@
 // Stores request_id + helpful + verdict only. No images (SPEC.md §9.5).
 
 import { getConfig } from './_env.js';
+import { getBody } from './_body.js';
 import { logRequest } from './_store.js';
 import { json, badRequest } from './_response.js';
-
-function getBody(req) {
-  const b = req.body;
-  if (typeof b === 'string') {
-    try { return JSON.parse(b); } catch { return null; }
-  }
-  return b && typeof b === 'object' ? b : null;
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');

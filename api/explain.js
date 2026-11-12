@@ -5,6 +5,7 @@
 // client re-sends the same preprocessed images (no server-side image retention).
 
 import { getConfig } from './_env.js';
+import { getBody } from './_body.js';
 import { assertDataUrl, estimateCostUsd } from './_jev.js';
 import { json, badRequest, upstreamBusy } from './_response.js';
 import { DISCLAIMER, STATIC_SCAM_EXPLANATION } from './_templates.js';
@@ -15,14 +16,6 @@ const SYSTEM_PROMPT =
   'already judged SCAM, list 2–4 concrete red flags that are VISIBLE in the images. Ground every ' +
   'flag in what is actually shown; never speculate about unseen messages. Classify scam_type, ' +
   'language, and platform. Match the user language (Taglish/Tagalog/English). Be concise.';
-
-function getBody(req) {
-  const b = req.body;
-  if (typeof b === 'string') {
-    try { return JSON.parse(b); } catch { return null; }
-  }
-  return b && typeof b === 'object' ? b : null;
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');

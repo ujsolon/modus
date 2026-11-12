@@ -10,6 +10,7 @@
     "dev": "vite",
     "dev:api": "node scripts/dev-server.mjs --api-only",
     "test": "node --test tests/",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },
   "optionalDependencies": {

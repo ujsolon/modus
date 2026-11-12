@@ -256,10 +256,6 @@ function consentBlock(): string {
   </label>`;
 }
 
-function directionBox(text: string, autofocus = false): string {
-  return `<div class="direction"${autofocus ? ' data-autofocus tabindex="-1"' : ''}>${text}</div>`;
-}
-
 function renderAdd() {
   const cards = state.items
     .map(
@@ -509,9 +505,7 @@ function evidenceLevel(r: CheckResponse): string {
   return 'low';
 }
 function verdictLabel(r: CheckResponse): string {
-  const base = r.verdict === 'scam' ? 'SCAM' : r.verdict === 'not_scam' ? 'NOT SCAM' : 'INVALID';
-  if (r.verdict === 'scam' && r.evidence_state === 'low') return `${base} — medyo`;
-  return base;
+  return r.verdict === 'scam' ? 'SCAM' : r.verdict === 'not_scam' ? 'NOT SCAM' : 'INVALID';
 }
 
 function renderResult() {

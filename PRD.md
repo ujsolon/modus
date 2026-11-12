@@ -53,9 +53,46 @@ The existing suite covers parser/verdict rules, retry classification, cost estim
 
 | # | Finding | Resolution |
 |---|---------|-----------|
-| 1 | `fitToBudget` final fallback could return an over-budget payload (no size check after last downscale) | **Fixed.** Progressive downscale re-checks the encoded size after every step and stops at the smallest dimensions that still satisfy Jev's MIN_SIDE (256) and MIN_AREA (78,400) constraints; throws a clear user-facing error if the budget is unreachable. `submitCheck` surfaces the error on the redact screen. Covered by 3 new tests. |
-| 2 | OCR + retries could exceed the serverless `maxDuration` (per-attempt 60s timeout × 3 attempts + backoff) | **Fixed.** Function-level deadline (`FUNCTION_BUDGET_MS`, default 55s under the 60s `maxDuration`): OCR gets a reserved budget (`OCR_BUDGET_MS`, 15s, checked per image); each provider attempt's timeout is clamped to the remaining budget minus a 2s response reserve; an attempt only starts if ≥ `MIN_ATTEMPT_MS` (5s) remains; backoff sleeps only when the budget still covers a full subsequent attempt. Same deadline applied to `/api/explain` via `AbortSignal.timeout`. Vercel plan check: Hobby supports up to 300s function duration (Vercel docs, Aug 2026), so `maxDuration: 60` is safe. **Pre-production gate: test the timeout paths with `REDACTION_BACKSTOP_ENABLED=1` in the Vercel environment.** |
+| 1 | `fitToBudget` final fallback could return an over-budget payload (no size check after last downscale) | **Payload safety fixed; edge case remains.** Progressive downscale re-checks encoded size and throws rather than returning an over-budget payload. However, floor-scale rounding can stop early even when a nearby integer dimension pair satisfies both Jev minimum constraints (e.g. 257×307 rounds to 256×306, just under MIN_AREA). Add awkward-aspect/rounding tests and adjust the search before calling convergence complete. |
+| 2 | OCR + retries could exceed the serverless `maxDuration` (per-attempt 60s timeout × 3 attempts + backoff) | **Partially mitigated; deadline is not a hard bound yet.** The handler budgets provider attempts and backoff under `FUNCTION_BUDGET_MS` (55s default, 2s response reserve). OCR checks its deadline before each image, but an active `worker.recognize()` is not interrupted and may overrun. `/api/explain` applies `AbortSignal.timeout`, but its 5s minimum can exceed the remaining time. Harden both timeout paths and test them. Vercel plan check: Hobby supports up to 300s function duration (Vercel docs, Aug 2026), so `maxDuration: 60` is safe. **Pre-production gate: test timeout paths with `REDACTION_BACKSTOP_ENABLED=1` in Vercel.** |
 | 3 | Full-resolution image decode before dimension clamping creates browser memory pressure on low-end phones | **Deferred until after the deck.** Fix requires `createImageBitmap` resize options (inconsistent browser support) and cross-browser testing. |
+
+**Verification note (2026-11-12):** A current `npm test` run confirms 55/55 passing. An earlier 52/52 report was stale/incomplete; 55 is the current suite total.
+
+### Maintainability & general coding review (2026-11-12)
+
+| # | Finding | Status / next step |
+|---|---------|--------------------|
+| 1 | Strict TypeScript check fails: unused `directionBox` and an impossible comparison of `evidence_state` with `'low'` | **Fixed (2026-11-12).** Removed the unused helper and the dead `'low'` branch in `verdictLabel` (a scam verdict can only be `high`/`moderate` per `_verdict.js`; confidence tier is already conveyed by the evidence line). `npx tsc --noEmit` passes; added `npm run typecheck` script. |
+| 2 | Redis REST calls ignore HTTP/API errors and default missing `result` to zero | **Fixed (2026-11-12).** All Upstash calls go through a shared `redisCommand` that checks HTTP status and error bodies; `INCRBYFLOAT`/cost-key results are validated as finite numbers. Failures now throw (fail-closed 500) instead of silently reading as zero cost. Redis remains unused in v1; re-test error paths before enabling it. |
+| 3 | Request-body parsing is duplicated in all three API handlers | **Fixed (2026-11-12).** Extracted to `api/_body.js`; check/explain/feedback import the shared `getBody`. |
+| 4 | `src/main.ts` combines state, image ingestion, screen rendering, and event wiring in one large module | **Non-blocking maintainability debt.** Keep current behavior stable for the deck; consider extracting screen/render modules with focused tests afterward. |
+
+### Deployment & operations review (2026-11-12)
+
+No live Vercel project settings or deployment were available to inspect; confirm these items in the target project before production.
+
+| # | Finding | Status / next step |
+|---|---------|--------------------|
+| 1 | Deployment instructions say to set the same variables as `.env.example`, whose defaults are `MOCK_JEV=1`, Tier-2 disabled, and the redaction backstop disabled. The server also defaults to mock mode when `MOCK_JEV` is absent. | **Conditional production blocker.** Explicitly set `MOCK_JEV=0` and a server-only `OPENROUTER_API_KEY`; verify a real provider response before launch. Set `TIER2_ENABLED=1` and `TIER2_MODEL` if on-demand generative explanations are part of launch scope. Never copy mock defaults to Production. |
+| 2 | Daily cost accounting falls back to process-local memory when Redis credentials are absent; it is best-effort, not a shared cap in serverless. | **Operational risk; accepted for low-traffic v1.** Configure an OpenRouter account-level spending limit; configure both Upstash variables only if shared app-side accounting is required. |
+| 3 | README says Tesseract redaction is local-only and does not run in Vercel, while performance review lists a Vercel test with `REDACTION_BACKSTOP_ENABLED=1` as a pre-production gate. | **Deployment validation open.** README corrected (2026-11-12): the backstop is now described as unverified on Vercel, not incompatible. Remaining decision: run the Vercel test before launch, or explicitly accept client-side redaction as the launch protection (the unavailable/acknowledgement path already covers it). |
+| 4 | No production monitoring/alerting or operational response procedure is documented for upstream failures, ambiguous billing, cost-cap errors, or Redis failures. | **Non-blocking for deck; define before public launch.** Specify where to inspect function logs and provider spend, who responds, and how to disable live calls quickly. |
+
+**Triage outcome (2026-11-12):** no code changes required — typecheck, 55/55 tests, build, and Redis fail-closed behavior all verified. The README wording in finding 3 is fixed; every remaining item is deployment-time configuration or a launch decision (Production env with `MOCK_JEV=0` + real key + one verified live response, Tier-2 scope, OpenRouter account-level spend limit, backstop disposition, monitoring notes).
+
+### Full code review suite — required before the next major deployment
+
+Before the next major deployment, repeat and close out the full review across all eight areas below. Record findings, decisions, fixes or accepted risks, and verification evidence here. Existing area reviews and deferred issues above are useful context, but do not by themselves count as a deployment sign-off.
+
+1. **Architecture & boundaries** — frontend/backend responsibilities, module structure, dependency direction, and state management.
+2. **API & end-to-end correctness** — request/response contracts, validation, verdict and abstention behavior, errors, retries, and cancellation.
+3. **Privacy & security** — image handling and redaction, consent, provider transmission, secrets, logging, abuse, and cost limits.
+4. **UI/UX & accessibility** — core flows, mobile behavior, keyboard/screen-reader support, error and loading states, and honest verdict wording.
+5. **Testing & correctness** — important-path and edge-case coverage; tests should catch regressions rather than merely mirror implementation.
+6. **Performance & reliability** — image processing, payload limits, latency, memory use, timeouts, and degraded-service behavior.
+7. **Maintainability & general coding** — readability, types, duplication, error handling, conventions, and unnecessary complexity.
+8. **Deployment & operations** — environment configuration, hosting assumptions, service-worker behavior, monitoring, and release readiness.
 
 ---
 

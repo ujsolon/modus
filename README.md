@@ -82,10 +82,11 @@ API smoke test against a running server (mock mode):
 Set the same env vars from `.env.example` in the Vercel project settings.
 The backend is plain ESM JavaScript — no server build step.
 
-Note: tesseract.js does not run in Vercel serverless (WASM + worker limits),
-so the Layer-2 backstop is local-only for now; Layer-1 client redaction is the
-deployed protection. PNG icons (`icon-192.png` etc.) are deferred — the SVG
-icon is used everywhere; add PNGs before a public Play Store/TWA push.
+Note: the Layer-2 Tesseract backstop is not yet verified on Vercel serverless;
+a deployment test with `REDACTION_BACKSTOP_ENABLED=1` is a pre-production gate
+(see PRD). Until then, Layer-1 client redaction is the deployed protection.
+PNG icons (`icon-192.png` etc.) are deferred — the SVG icon is used everywhere;
+add PNGs before a public Play Store/TWA push.
 
 ## Layout
 

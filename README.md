@@ -71,7 +71,8 @@ npm test
 Covers: strict parser branches (choice/refusal/noprob/malformed/probability
 sum + label set), abstention boundaries (0.499/0.5/0.501), evidence bands,
 retry policy, cost accounting, mock-payload pipeline, redaction pure rules,
-touch-redaction gestures, and the Jev image-dimension math. Criteria strings are
+touch-redaction gestures, screen-specific canvas scrolling, and the Jev
+image-dimension math. Criteria strings are
 asserted byte-identical to the frozen study contract (and cross-checked against
 `modus_decisions_gate/evalgate/contract.py` when that repo is present).
 

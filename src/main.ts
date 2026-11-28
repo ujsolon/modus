@@ -282,7 +282,7 @@ function renderAdd() {
       ${errorBanner()}
       ${consentBlock()}
       ${empty}
-      <div class="photos" id="photos">${cards}</div>
+      <div class="photos" id="photos" data-mode="add">${cards}</div>
     </div>
     <div class="actions">
       <button class="btn ghost" id="back-add-btn">Back</button>
@@ -368,10 +368,9 @@ function renderRedact() {
       (it, i) => `<div class="photo-card" data-id="${it.id}">
         <div class="badge">${i + 1}</div>
         <div class="photo-tools">
-          <button class="chip" data-act="undo">↶ Undo</button>
           <button class="chip danger" data-act="clear">Clear</button>
         </div>
-        <canvas data-canvas="${it.id}" aria-label="Screenshot ${i + 1} — drag to redact"></canvas>
+        <canvas data-canvas="${it.id}" aria-label="Screenshot ${i + 1} — drag to redact; use two fingers to scroll"></canvas>
       </div>`,
     )
     .join('');
@@ -383,14 +382,20 @@ function renderRedact() {
   app.innerHTML = `${header()}
     <div class="body">
       ${errorBanner()}
-      <div class="direction" data-autofocus tabindex="-1">Drag on an image to cover names, numbers, or addresses.</div>
-      <div class="photos">${cards}</div>
+      <div class="direction" data-autofocus tabindex="-1">Drag to redact; use two fingers on an image to scroll.</div>
+      <div class="photos" data-mode="redact">${cards}</div>
       ${ackBar}
     </div>
     <div class="actions">
       <button class="btn ghost" id="back-btn">Back</button>
+      <button class="btn ghost" id="undo-btn" disabled>Undo</button>
       <button class="btn primary" id="send-btn">Submit</button>
     </div>`;
+
+  const undoBtn = app.querySelector<HTMLButtonElement>('#undo-btn')!;
+  const syncUndo = () => {
+    undoBtn.disabled = !state.items.some((it) => it.boxes.length > 0);
+  };
 
   // paint + wire drag-to-redact per canvas
   for (const it of state.items) {
@@ -398,12 +403,24 @@ function renderRedact() {
     c.width = it.canvas.width;
     c.height = it.canvas.height;
     paintItem(c, it);
-    wireRedact(c, it.boxes, (live) => paintItem(c, it, live));
+    wireRedact(c, () => it.boxes, (live) => {
+      paintItem(c, it, live);
+      syncUndo();
+    });
   }
 
   app.querySelector('#back-btn')!.addEventListener('click', () => {
     clearError();
     setScreen('add');
+  });
+  undoBtn.addEventListener('click', () => {
+    const item = [...state.items].reverse().find((it) => it.boxes.length > 0);
+    if (!item) return;
+    item.boxes.pop();
+    const card = app.querySelector<HTMLElement>(`.photo-card[data-id="${item.id}"]`)!;
+    const c = card.querySelector<HTMLCanvasElement>('canvas')!;
+    paintItem(c, item);
+    syncUndo();
   });
   app.querySelector('#send-btn')!.addEventListener('click', () => submitCheck(false));
   const ack = app.querySelector('#ack-btn');
@@ -412,17 +429,14 @@ function renderRedact() {
   app.querySelectorAll<HTMLElement>('.photo-card').forEach((card) => {
     const id = card.dataset.id!;
     const item = state.items.find((x) => x.id === id)!;
-    card.querySelector('[data-act="undo"]')!.addEventListener('click', () => {
-      item.boxes.pop();
-      const c = card.querySelector<HTMLCanvasElement>('canvas')!;
-      paintItem(c, item);
-    });
     card.querySelector('[data-act="clear"]')!.addEventListener('click', () => {
       item.boxes = [];
       const c = card.querySelector<HTMLCanvasElement>('canvas')!;
       paintItem(c, item);
+      syncUndo();
     });
   });
+  syncUndo();
 }
 
 function renderProcessing() {

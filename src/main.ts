@@ -3,6 +3,7 @@
 
 import './styles.css';
 import { processImage, burnBoxes, fitToBudget, type Box } from './preprocess';
+import { wireRedact } from './redaction';
 import {
   checkImages,
   explainImages,
@@ -397,7 +398,7 @@ function renderRedact() {
     c.width = it.canvas.width;
     c.height = it.canvas.height;
     paintItem(c, it);
-    wireRedact(c, it);
+    wireRedact(c, it.boxes, (live) => paintItem(c, it, live));
   }
 
   app.querySelector('#back-btn')!.addEventListener('click', () => {
@@ -421,54 +422,6 @@ function renderRedact() {
       const c = card.querySelector<HTMLCanvasElement>('canvas')!;
       paintItem(c, item);
     });
-  });
-}
-
-function wireRedact(canvas: HTMLCanvasElement, item: ImageItem) {
-  let start: { x: number; y: number } | null = null;
-  let live: Box | null = null;
-
-  const toIntrinsic = (ev: PointerEvent) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = canvas.width / rect.width;
-    const sy = canvas.height / rect.height;
-    return { x: (ev.clientX - rect.left) * sx, y: (ev.clientY - rect.top) * sy };
-  };
-
-  canvas.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    canvas.setPointerCapture(ev.pointerId);
-    start = toIntrinsic(ev);
-    live = { x: start.x, y: start.y, w: 0, h: 0 };
-  });
-  canvas.addEventListener('pointermove', (ev) => {
-    if (!start || !live) return;
-    const p = toIntrinsic(ev);
-    live = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
-    paintItem(canvas, item, live);
-  });
-  const commit = (ev: PointerEvent) => {
-    if (!start || !live) return;
-    if (live.w > 6 && live.h > 6) item.boxes.push({ ...live });
-    start = null;
-    live = null;
-    paintItem(canvas, item);
-    try {
-      canvas.releasePointerCapture(ev.pointerId);
-    } catch {
-      /* ignore */
-    }
-  };
-  canvas.addEventListener('pointerup', commit);
-  canvas.addEventListener('pointercancel', (ev: PointerEvent) => {
-    start = null;
-    live = null;
-    paintItem(canvas, item);
-    try {
-      canvas.releasePointerCapture(ev.pointerId);
-    } catch {
-      /* ignore */
-    }
   });
 }
 

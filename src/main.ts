@@ -763,15 +763,15 @@ function renderPrivacy() {
 
       <h2>Redaction before analysis</h2>
       <ul>
-        <li>You can draw black boxes over sensitive parts (names, numbers, balances) before submitting — these are burnt into the image pixels.</li>
-        <li>If server-side redaction is enabled, phone-number / email / OTP-like digit patterns may be automatically masked as a backstop.</li>
-        <li>If redaction tooling is unavailable, we warn you and let you decide whether to continue. We never silently proceed.</li>
+        <li>Draw black boxes over sensitive parts (names, numbers, balances) before submitting — these are burnt into the image pixels.</li>
+        <li><strong>Client-side redaction is the only redaction layer in v1.</strong> No server-side OCR backstop is enabled.</li>
+        <li>You are responsible for covering sensitive fields. modus cannot guarantee that all personal information has been removed.</li>
       </ul>
 
       <h2>Who sees your images</h2>
       <ul>
-        <li>Your (redacted) images are sent to our AI screening provider (OpenRouter, model <code>typesafe/jev-1.14</code>) to produce the Scam / Not Scam / Invalid verdict. Sending images to this provider is processing under the Data Privacy Act of 2012 (RA 10173), which is why we ask for your explicit consent first.</li>
-        <li>If you tap "Why is this a scam?", the same images may be sent to a second AI model that writes the explanation.</li>
+        <li>Your (redacted) images are sent to our AI screening provider (OpenRouter, model <code>perplexity/pplx-decider-v1.3:free</code>) to produce the Scam / Not Scam / Invalid verdict. Sending images to this provider is processing under the Data Privacy Act of 2012 (RA 10173), which is why we ask for your explicit consent first.</li>
+        <li>The current "Why is this a scam?" panel uses static guidance and does not send your images to a second model.</li>
       </ul>
 
       <h2>What we keep</h2>
@@ -791,7 +791,7 @@ function renderPrivacy() {
       <h2>Contact</h2>
       <p>Questions about this notice: contact the modus maintainer via the project repository.</p>
 
-      <p class="updated"><em>Last updated: 2026-11-11.</em></p>
+      <p class="updated"><em>Last updated: 2026-11-28.</em></p>
     </div>
     <div class="actions"><button class="btn ghost" id="back-res">Back to result</button></div>`;
   app.querySelector('#back-res')!.addEventListener('click', () => {

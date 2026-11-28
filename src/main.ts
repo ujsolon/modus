@@ -7,7 +7,7 @@ import { wireRedact } from './redaction';
 import {
   checkImages,
   explainImages,
-  identifyScamType,
+  classifyMessage,
   sendFeedback,
   ApiRequestError,
   type CheckResponse,
@@ -46,6 +46,7 @@ interface State {
   error: { message: string; code?: string; ackable?: boolean } | null;
   submitted: string[]; // data URLs sent (for Tier-2 re-send)
   feedbackSent: boolean;
+  userSaysScam: boolean | null;
   checkGeneration: number;
 }
 
@@ -68,6 +69,7 @@ const state: State = {
   error: null,
   submitted: [],
   feedbackSent: false,
+  userSaysScam: null,
   checkGeneration: 0,
 };
 
@@ -169,6 +171,7 @@ async function submitCheck(redactionAck = false) {
   state.remedyError = null;
   state.remedyLoading = false;
   state.feedbackSent = false;
+  state.userSaysScam = null;
   const gen = ++state.checkGeneration;
   setScreen('processing');
 
@@ -236,14 +239,15 @@ async function runExplain() {
 }
 
 async function runRemedy() {
-  if (!state.result || state.result.verdict !== 'scam' || state.submitted.length === 0) return;
+  const verdict = state.result?.verdict;
+  if ((verdict !== 'scam' && verdict !== 'not_scam') || state.submitted.length === 0) return;
   const gen = state.checkGeneration;
   state.remedyLoading = true;
   state.remedyError = null;
   render();
   app.querySelector<HTMLElement>('#guidance-btn')?.focus();
   try {
-    const remedy = await identifyScamType(state.submitted);
+    const remedy = await classifyMessage(state.submitted, verdict);
     if (gen !== state.checkGeneration) return;
     state.remedy = remedy;
   } catch (e) {
@@ -270,6 +274,7 @@ function resetAll() {
   state.remedyLoading = false;
   state.submitted = [];
   state.feedbackSent = false;
+  state.userSaysScam = null;
   clearError();
   setScreen('add');
 }
@@ -484,7 +489,9 @@ function renderProcessing() {
       <div class="spin"></div>
       <div>Analyzing your screenshot${state.items.length > 1 ? 's' : ''}…</div>
       <div class="slow" id="proc-slow" aria-live="polite"></div>
-      <button class="btn ghost" id="cancel-btn" style="max-width:200px" aria-label="Return to editing (analysis continues)">Edit redactions</button>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="cancel-btn" aria-label="Return to editing (analysis continues)">Edit redactions</button>
     </div>`;
   app.querySelector('#cancel-btn')!.addEventListener('click', () => {
     state.checkGeneration++;
@@ -514,22 +521,41 @@ function verdictLabel(r: CheckResponse): string {
   return r.verdict === 'scam' ? 'SCAM' : r.verdict === 'not_scam' ? 'NOT SCAM' : 'INVALID';
 }
 
+function beliefFeedbackBlock(): string {
+  if (state.userSaysScam !== null) {
+    const answer = state.userSaysScam ? 'you think this is a scam' : 'you agree it is not a scam';
+    return `<div class="card"><h3>Do you think this is a scam?</h3>
+      <div class="feedback-thanks" id="feedback-thanks" tabindex="-1" role="status">Thanks — noted: ${answer}. This helps us catch mistakes.</div>
+    </div>`;
+  }
+  return `<div class="card"><h3>Do you think this is a scam?</h3>
+    <div class="feedback-choices">
+      <button class="feedback-choice yes" id="says-scam-yes"><span class="fc-mark" aria-hidden="true">✓</span> Yes</button>
+      <button class="feedback-choice no" id="says-scam-no"><span class="fc-mark" aria-hidden="true">✕</span> No</button>
+    </div>
+    <div class="hint">Your answer is logged without your images, and helps us catch mistakes.</div>
+  </div>`;
+}
+
 function guidanceBody(r: CheckResponse): string {
+  const isScam = r.verdict === 'scam';
   if (state.remedyLoading) {
-    return `<div class="card"><div class="remedy-loading" role="status"><span class="spin spin-sm"></span><span>Identifying the scam type…</span></div></div>`;
+    const loadingText = isScam ? 'Identifying the scam type…' : 'Identifying what this is…';
+    return `<div class="card"><div class="remedy-loading" role="status"><span class="spin spin-sm"></span><span>${loadingText}</span></div></div>`;
   }
   if (state.remedy) {
     const m = state.remedy;
-    const intro = m.label ? `${m.label} — what to do` : 'What to do now';
+    const intro = m.label ? `${m.label} — ${isScam ? 'what to do' : 'what this is'}` : 'What to do now';
     return `<div class="card">
       <div class="remedy-intro">${escapeHtml(intro)}</div>
       ${m.note ? `<div class="hint remedy-note">${escapeHtml(m.note)}</div>` : ''}
+      ${m.mock ? '<div class="hint remedy-note">Mock classification — canned answer, no provider call.</div>' : ''}
       <ol class="steps">${m.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
     </div>`;
   }
   const steps = `<ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`;
   if (state.remedyError) {
-    return `<div class="card"><div class="limit">${escapeHtml(state.remedyError)}</div>${steps}<button class="remedy-retry" id="remedy-retry">Try identifying the type again</button></div>`;
+    return `<div class="card"><div class="limit">${escapeHtml(state.remedyError)}</div>${steps}<button class="remedy-retry" id="remedy-retry">Try again</button></div>`;
   }
   return `<div class="card">${steps}</div>`;
 }
@@ -540,7 +566,7 @@ function renderResult() {
   const isScam = r.verdict === 'scam';
 
   const explainBlock = !isScam
-    ? ''
+    ? (r.verdict === 'not_scam' ? beliefFeedbackBlock() : '')
     : `<div class="accordion ${state.explainOpen ? 'open' : ''}" id="explain-acc">
         <button class="accordion-header" id="why-btn" aria-expanded="${state.explainOpen}" aria-controls="explain-body">
           <span>Why is this a scam?</span>
@@ -563,17 +589,17 @@ function renderResult() {
           : ''}
       </div>`;
 
-  const guidanceBlock = isScam
-    ? `<div class="accordion ${state.guidanceOpen ? 'open' : ''}" id="guidance-acc">
+  const guidanceBlock = r.verdict === 'invalid'
+    ? `<div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>`
+    : `<div class="accordion ${state.guidanceOpen ? 'open' : ''}" id="guidance-acc">
         <button class="accordion-header" id="guidance-btn" aria-expanded="${state.guidanceOpen}" aria-controls="guidance-body">
-          <span>What to do now</span>
+          <span>${isScam ? 'What to do now' : 'What is this then'}</span>
           <span class="accordion-caret"></span>
         </button>
         ${state.guidanceOpen
           ? `<div class="accordion-body" id="guidance-body">${guidanceBody(r)}</div>`
           : ''}
-      </div>`
-    : `<div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>`;
+      </div>`;
 
   app.innerHTML = `${header()}
     <div class="body">
@@ -676,6 +702,17 @@ function renderResult() {
   });
   const remedyRetry = app.querySelector('#remedy-retry');
   if (remedyRetry) remedyRetry.addEventListener('click', () => runRemedy());
+  const answerBelief = (saysScam: boolean) => {
+    if (state.userSaysScam !== null || !state.result) return;
+    state.userSaysScam = saysScam;
+    sendFeedback(state.result.request_id, null, state.result.verdict, saysScam);
+    render();
+    app.querySelector<HTMLElement>('#feedback-thanks')?.focus();
+  };
+  const saysYes = app.querySelector('#says-scam-yes');
+  if (saysYes) saysYes.addEventListener('click', () => answerBelief(true));
+  const saysNo = app.querySelector('#says-scam-no');
+  if (saysNo) saysNo.addEventListener('click', () => answerBelief(false));
   const gallery = app.querySelector('#gallery-btn');
   if (gallery) gallery.addEventListener('click', () => {
     state.galleryOpen = !state.galleryOpen;
@@ -824,6 +861,7 @@ function renderHelp() {
         <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
         <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
         <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what to block.</li>
+        <li>On a Not Scam result, tap <strong>What is this then</strong> to see what the message likely is, and answer <strong>Do you think this is a scam?</strong> if you disagree — it helps us catch mistakes.</li>
       </ul>
 
       <h2>Tips</h2>
@@ -863,7 +901,7 @@ function renderPrivacy() {
       <ul>
         <li>Your (redacted) images are sent to our AI screening provider (OpenRouter, model <code>perplexity/pplx-decider-v1.3:free</code>) to produce the Scam / Not Scam / Invalid verdict. Sending images to this provider is processing under the Data Privacy Act of 2012 (RA 10173), which is why we ask for your explicit consent first.</li>
         <li>The current "Why is this a scam?" panel uses static guidance and does not send your images to a second model.</li>
-        <li>Tapping <strong>What to do now</strong> on a Scam result sends the same redacted screenshots to the same provider once more, to identify the scam type and pick the matching next steps. The answer is kept for that check only — reopening the panel does not send again.</li>
+        <li>Tapping <strong>What to do now</strong> on a Scam result, or <strong>What is this then</strong> on a Not Scam result, sends the same redacted screenshots to the same provider once more, to classify the message and pick the matching guidance. The answer is kept for that check only — reopening the panel does not send again.</li>
       </ul>
 
       <h2>What we keep</h2>

@@ -9,6 +9,7 @@ import explainHandler from '../api/explain.js';
 import feedbackHandler from '../api/feedback.js';
 import remedyHandler from '../api/remedy.js';
 import { buildTypeRequest, SCAM_TYPES, TYPE_QUESTION } from '../api/_remedy.js';
+import { buildClassifyRequest, MESSAGE_TYPES, MESSAGE_QUESTION } from '../api/_classify.js';
 import { NEXT_STEPS } from '../api/_templates.js';
 
 const TINY_PNG =
@@ -33,6 +34,7 @@ function setEnv(overrides = {}) {
   process.env.MOCK_JEV = '1';
   process.env.MOCK_VERDICT = overrides.mockVerdict || 'scam';
   process.env.MOCK_SCAM_TYPE = overrides.mockScamType || 'investment';
+  process.env.MOCK_MESSAGE_TYPE = overrides.mockMessageType || 'personal';
   process.env.DAILY_COST_CAP_USD = overrides.costCap || '5';
   process.env.REDACTION_BACKSTOP_ENABLED = overrides.backstop || '0';
   process.env.TIER2_ENABLED = overrides.tier2 || '0';
@@ -44,6 +46,7 @@ beforeEach(() => {
   process.env.MOCK_JEV = '1';
   process.env.MOCK_VERDICT = 'scam';
   process.env.MOCK_SCAM_TYPE = 'investment';
+  process.env.MOCK_MESSAGE_TYPE = 'personal';
   process.env.DAILY_COST_CAP_USD = '5';
   process.env.REDACTION_BACKSTOP_ENABLED = '0';
   process.env.TIER2_ENABLED = '0';
@@ -294,10 +297,10 @@ test('remedy: rejects missing body', async () => {
   assert.equal(res.statusCode, 400);
 });
 
-test('remedy: rejects non-scam verdict', async () => {
+test('remedy: rejects invalid verdict', async () => {
   setEnv();
   const res = makeRes();
-  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'invalid' }), res);
   assert.equal(res.statusCode, 400);
 });
 
@@ -384,4 +387,81 @@ test('remedy: type request carries only the type question (verdict contract unto
   assert.equal(req.questions[TYPE_QUESTION].type, 'choice');
   assert.deepEqual(Object.keys(req.questions[TYPE_QUESTION].criteria).sort(), [...SCAM_TYPES].sort());
   assert.equal(SCAM_TYPES.length, 13);
+});
+
+// ---- /api/remedy: not_scam message classification ----
+
+test('remedy: not_scam mock default returns personal message type', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.message_type, 'personal');
+  assert.equal(res.body.scam_type, null);
+  assert.equal(res.body.label, 'Personal message');
+  assert.ok(Array.isArray(res.body.next_steps));
+  assert.ok(res.body.next_steps.length >= 2);
+  assert.equal(res.body.mock, true);
+});
+
+test('remedy: MOCK_MESSAGE_TYPE selects the message type and its own copy', async () => {
+  setEnv({ mockMessageType: 'delivery' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.message_type, 'delivery');
+  assert.equal(res.body.label, 'Delivery update');
+  assert.ok(res.body.next_steps.some((s) => /courier/i.test(s)));
+});
+
+test('remedy: not_scam refusal falls back to generic not_scam steps', async () => {
+  setEnv({ mockMessageType: 'refusal' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.message_type, null);
+  assert.equal(res.body.label, null);
+  assert.deepEqual(res.body.next_steps, NEXT_STEPS.not_scam);
+  assert.match(res.body.note, /general guidance/i);
+});
+
+test('remedy: not_scam low confidence abstains to generic steps', async () => {
+  setEnv({ mockMessageType: 'lowconf' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.message_type, null);
+  assert.deepEqual(res.body.next_steps, NEXT_STEPS.not_scam);
+});
+
+test('remedy: classify request carries only the message question', () => {
+  const req = buildClassifyRequest('test-model', [TINY_PNG]);
+  assert.deepEqual(Object.keys(req.questions), [MESSAGE_QUESTION]);
+  assert.equal(req.questions[MESSAGE_QUESTION].type, 'choice');
+  assert.deepEqual(Object.keys(req.questions[MESSAGE_QUESTION].criteria).sort(), [...MESSAGE_TYPES].sort());
+  assert.equal(MESSAGE_TYPES.length, 8);
+});
+
+// ---- /api/feedback: belief signal ----
+
+test('feedback: accepts user_says_scam without helpful', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123', verdict: 'not_scam', user_says_scam: true }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.ok, true);
+});
+
+test('feedback: rejects when neither helpful nor user_says_scam is boolean', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123', helpful: null, user_says_scam: null }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('feedback: rejects non-boolean user_says_scam', async () => {
+  setEnv();
+  const res = makeRes();
+  await feedbackHandler(makeReq({ request_id: 'test-123', user_says_scam: 'yes' }), res);
+  assert.equal(res.statusCode, 400);
 });

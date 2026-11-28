@@ -33,4 +33,4 @@ eng.traineddata
 
 # presentation decks and other temp files
 .deck
-tests\fixtures
+tests/fixtures/*

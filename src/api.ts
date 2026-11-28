@@ -27,6 +27,7 @@ export interface ExplainResponse {
 export interface RemedyResponse {
   request_id: string;
   scam_type: string | null;
+  message_type: string | null;
   label: string | null;
   next_steps: string[];
   note: string | null;
@@ -94,11 +95,11 @@ export async function explainImages(images: string[], verdict: string): Promise<
   return data as ExplainResponse;
 }
 
-export async function identifyScamType(images: string[]): Promise<RemedyResponse> {
+export async function classifyMessage(images: string[], verdict: 'scam' | 'not_scam'): Promise<RemedyResponse> {
   const res = await fetch('/api/remedy', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ images, verdict: 'scam' }),
+    body: JSON.stringify({ images, verdict }),
   });
   const data = (await parse(res)) as RemedyResponse | { error: ApiError };
   if (!res.ok || (data && 'error' in data)) {
@@ -107,12 +108,17 @@ export async function identifyScamType(images: string[]): Promise<RemedyResponse
   return data as RemedyResponse;
 }
 
-export async function sendFeedback(requestId: string, helpful: boolean, verdict?: string): Promise<void> {
+export async function sendFeedback(
+  requestId: string,
+  helpful: boolean | null,
+  verdict?: string,
+  userSaysScam?: boolean,
+): Promise<void> {
   try {
     await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_id: requestId, helpful, verdict }),
+      body: JSON.stringify({ request_id: requestId, helpful, verdict, user_says_scam: userSaysScam }),
     });
   } catch {
     /* feedback is best-effort */

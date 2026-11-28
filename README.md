@@ -36,8 +36,10 @@ Set `MOCK_VERDICT` in `.env` and restart:
 | `malformed` | ContractError → 502 "try again" (never invents a verdict) |
 
 `MOCK_SCAM_TYPE` picks the type returned by the on-demand "What to do now"
-lookup (`/api/remedy`): any of the 13 taxonomy slugs (default `investment`),
-or `refusal` / `lowconf` to exercise the generic-steps fallback.
+lookup (`/api/remedy`, scam verdicts): any of the 13 taxonomy slugs (default
+`investment`), or `refusal` / `lowconf` to exercise the generic-steps fallback.
+`MOCK_MESSAGE_TYPE` does the same for "What is this then" (not_scam verdicts):
+8 message slugs (default `personal`), or `refusal` / `lowconf`.
 
 Frontend dev loop with hot reload: `npm run dev` (Vite on :5173 proxies `/api`
 to :3000 — run `npm run dev:api` alongside).
@@ -99,7 +101,7 @@ add PNGs before a public Play Store/TWA push.
 api/            Vercel serverless functions (plain ESM JS)
   check.js      POST /api/check — the verdict endpoint
   explain.js    POST /api/explain — Tier-2, static guidance unless TIER2_ENABLED=1
-  remedy.js     POST /api/remedy — on-demand scam-type lookup + type-keyed steps
+  remedy.js     POST /api/remedy — on-demand scam-type / message-type lookup + keyed steps
   feedback.js   POST /api/feedback — 👍/👎 logging
   _*.js         non-route helpers (criteria, parser, redaction, store, ...)
 src/            frontend (Vite + vanilla TS): S1 add → S2 redact → S3 processing → S4 result

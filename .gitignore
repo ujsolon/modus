@@ -31,5 +31,6 @@ eng.traineddata
 # vercel
 .vercel
 
-# presentation decks
+# presentation decks and other temp files
 .deck
+tests\fixtures

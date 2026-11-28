@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import checkHandler from '../api/check.js';
 import explainHandler from '../api/explain.js';
 import feedbackHandler from '../api/feedback.js';
+import remedyHandler from '../api/remedy.js';
+import { buildTypeRequest, SCAM_TYPES, TYPE_QUESTION } from '../api/_remedy.js';
+import { NEXT_STEPS } from '../api/_templates.js';
 
 const TINY_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12P4DwQACfsB/eRkLQ0AAAAASUVORK5CYII=';
@@ -29,6 +32,7 @@ const validConsent = { provider_transmission: true };
 function setEnv(overrides = {}) {
   process.env.MOCK_JEV = '1';
   process.env.MOCK_VERDICT = overrides.mockVerdict || 'scam';
+  process.env.MOCK_SCAM_TYPE = overrides.mockScamType || 'investment';
   process.env.DAILY_COST_CAP_USD = overrides.costCap || '5';
   process.env.REDACTION_BACKSTOP_ENABLED = overrides.backstop || '0';
   process.env.TIER2_ENABLED = overrides.tier2 || '0';
@@ -39,6 +43,7 @@ function setEnv(overrides = {}) {
 beforeEach(() => {
   process.env.MOCK_JEV = '1';
   process.env.MOCK_VERDICT = 'scam';
+  process.env.MOCK_SCAM_TYPE = 'investment';
   process.env.DAILY_COST_CAP_USD = '5';
   process.env.REDACTION_BACKSTOP_ENABLED = '0';
   process.env.TIER2_ENABLED = '0';
@@ -271,4 +276,112 @@ test('feedback: rejects non-boolean helpful', async () => {
   const res = makeRes();
   await feedbackHandler(makeReq({ request_id: 'test-123', helpful: 'yes' }), res);
   assert.equal(res.statusCode, 400);
+});
+
+// ---- /api/remedy (scam-type lookup; mock mode, no billing) ----
+
+test('remedy: rejects non-POST', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({}, 'GET'), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('remedy: rejects missing body', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq(null), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('remedy: rejects non-scam verdict', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'not_scam' }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('remedy: rejects missing images', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({ verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 400);
+});
+
+test('remedy: rejects non-PNG/JPEG data URL', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: ['data:image/webp;base64,UklGRlYAAABXQVZF'], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 422);
+  assert.equal(res.body.error.code, 'image_constraint');
+});
+
+test('remedy: mock default returns investment type with remedy steps', async () => {
+  setEnv();
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.scam_type, 'investment');
+  assert.equal(res.body.label, 'Investment scam');
+  assert.ok(Array.isArray(res.body.next_steps));
+  assert.ok(res.body.next_steps.length >= 3);
+  assert.equal(res.body.mock, true);
+  assert.equal(res.body.note, null);
+  assert.equal(typeof res.body.disclaimer, 'string');
+});
+
+test('remedy: MOCK_SCAM_TYPE selects the type and its own steps', async () => {
+  setEnv({ mockScamType: 'phishing' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.scam_type, 'phishing');
+  assert.equal(res.body.label, 'Phishing scam');
+  assert.ok(res.body.next_steps.some((s) => /OTP|password/i.test(s)));
+});
+
+test('remedy: refusal falls back to generic scam steps with a note', async () => {
+  setEnv({ mockScamType: 'refusal' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.scam_type, null);
+  assert.equal(res.body.label, null);
+  assert.deepEqual(res.body.next_steps, NEXT_STEPS.scam);
+  assert.match(res.body.note, /general scam steps/i);
+});
+
+test('remedy: low confidence abstains to generic scam steps', async () => {
+  setEnv({ mockScamType: 'lowconf' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.scam_type, null);
+  assert.deepEqual(res.body.next_steps, NEXT_STEPS.scam);
+});
+
+test('remedy: other type keeps a label but uses generic scam steps', async () => {
+  setEnv({ mockScamType: 'other' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.scam_type, 'other');
+  assert.equal(res.body.label, 'Scam (type unclear)');
+  assert.deepEqual(res.body.next_steps, NEXT_STEPS.scam);
+});
+
+test('remedy: daily cost cap returns 503', async () => {
+  setEnv({ costCap: '0' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.error.code, 'daily_limit');
+});
+
+test('remedy: type request carries only the type question (verdict contract untouched)', () => {
+  const req = buildTypeRequest('test-model', [TINY_PNG]);
+  assert.deepEqual(Object.keys(req.questions), [TYPE_QUESTION]);
+  assert.equal(req.questions[TYPE_QUESTION].type, 'choice');
+  assert.deepEqual(Object.keys(req.questions[TYPE_QUESTION].criteria).sort(), [...SCAM_TYPES].sort());
+  assert.equal(SCAM_TYPES.length, 13);
 });

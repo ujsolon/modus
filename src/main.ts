@@ -7,10 +7,12 @@ import { wireRedact } from './redaction';
 import {
   checkImages,
   explainImages,
+  identifyScamType,
   sendFeedback,
   ApiRequestError,
   type CheckResponse,
   type ExplainResponse,
+  type RemedyResponse,
 } from './api';
 
 const MAX_IMAGES = 5;
@@ -27,7 +29,7 @@ type Screen = 'add' | 'redact' | 'processing' | 'result';
 
 interface State {
   screen: Screen;
-  sub: 'report' | 'privacy' | 'help' | null;
+  sub: 'report' | 'privacy' | 'help' | 'viewer' | null;
   items: ImageItem[];
   consent: boolean;
   result: CheckResponse | null;
@@ -36,7 +38,11 @@ interface State {
   explainError: string | null;
   explainOpen: boolean;
   guidanceOpen: boolean;
+  remedy: RemedyResponse | null;
+  remedyLoading: boolean;
+  remedyError: string | null;
   galleryOpen: boolean;
+  viewerIndex: number;
   error: { message: string; code?: string; ackable?: boolean } | null;
   submitted: string[]; // data URLs sent (for Tier-2 re-send)
   feedbackSent: boolean;
@@ -54,7 +60,11 @@ const state: State = {
   explainError: null,
   explainOpen: false,
   guidanceOpen: false,
+  remedy: null,
+  remedyLoading: false,
+  remedyError: null,
   galleryOpen: true,
+  viewerIndex: 0,
   error: null,
   submitted: [],
   feedbackSent: false,
@@ -155,6 +165,9 @@ async function submitCheck(redactionAck = false) {
   state.explainError = null;
   state.explainOpen = false;
   state.guidanceOpen = false;
+  state.remedy = null;
+  state.remedyError = null;
+  state.remedyLoading = false;
   state.feedbackSent = false;
   const gen = ++state.checkGeneration;
   setScreen('processing');
@@ -222,6 +235,29 @@ async function runExplain() {
   }
 }
 
+async function runRemedy() {
+  if (!state.result || state.result.verdict !== 'scam' || state.submitted.length === 0) return;
+  const gen = state.checkGeneration;
+  state.remedyLoading = true;
+  state.remedyError = null;
+  render();
+  app.querySelector<HTMLElement>('#guidance-btn')?.focus();
+  try {
+    const remedy = await identifyScamType(state.submitted);
+    if (gen !== state.checkGeneration) return;
+    state.remedy = remedy;
+  } catch (e) {
+    if (gen !== state.checkGeneration) return;
+    state.remedyError = e instanceof Error ? e.message : 'Scam-type lookup unavailable right now.';
+  } finally {
+    if (gen === state.checkGeneration) {
+      state.remedyLoading = false;
+      render();
+      app.querySelector<HTMLElement>('#guidance-btn')?.focus();
+    }
+  }
+}
+
 function resetAll() {
   state.items = [];
   state.result = null;
@@ -229,6 +265,9 @@ function resetAll() {
   state.explainError = null;
   state.explainOpen = false;
   state.guidanceOpen = false;
+  state.remedy = null;
+  state.remedyError = null;
+  state.remedyLoading = false;
   state.submitted = [];
   state.feedbackSent = false;
   clearError();
@@ -475,6 +514,26 @@ function verdictLabel(r: CheckResponse): string {
   return r.verdict === 'scam' ? 'SCAM' : r.verdict === 'not_scam' ? 'NOT SCAM' : 'INVALID';
 }
 
+function guidanceBody(r: CheckResponse): string {
+  if (state.remedyLoading) {
+    return `<div class="card"><div class="remedy-loading" role="status"><span class="spin spin-sm"></span><span>Identifying the scam type…</span></div></div>`;
+  }
+  if (state.remedy) {
+    const m = state.remedy;
+    const intro = m.label ? `${m.label} — what to do` : 'What to do now';
+    return `<div class="card">
+      <div class="remedy-intro">${escapeHtml(intro)}</div>
+      ${m.note ? `<div class="hint remedy-note">${escapeHtml(m.note)}</div>` : ''}
+      <ol class="steps">${m.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+    </div>`;
+  }
+  const steps = `<ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`;
+  if (state.remedyError) {
+    return `<div class="card"><div class="limit">${escapeHtml(state.remedyError)}</div>${steps}<button class="remedy-retry" id="remedy-retry">Try identifying the type again</button></div>`;
+  }
+  return `<div class="card">${steps}</div>`;
+}
+
 function renderResult() {
   const r = state.result!;
   const vm = verdictMeta(r.verdict);
@@ -511,7 +570,7 @@ function renderResult() {
           <span class="accordion-caret"></span>
         </button>
         ${state.guidanceOpen
-          ? `<div class="accordion-body" id="guidance-body"><div class="card"><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div></div>`
+          ? `<div class="accordion-body" id="guidance-body">${guidanceBody(r)}</div>`
           : ''}
       </div>`
     : `<div class="card"><h3>What to do now</h3><ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol></div>`;
@@ -534,7 +593,12 @@ function renderResult() {
             ${state.galleryOpen
               ? `<div class="accordion-body" id="gallery-body">
                   <div class="gallery-grid">
-                    ${state.submitted.map((src, i) => `<img class="gallery-thumb" src="${src}" alt="Screenshot ${i + 1}" />`).join('')}
+                    ${state.submitted
+                      .map(
+                        (src, i) =>
+                          `<button class="gallery-thumb-btn" data-view="${i}" aria-label="View screenshot ${i + 1} full size"><img class="gallery-thumb" src="${src}" alt="" /></button>`,
+                      )
+                      .join('')}
                   </div>
                 </div>`
               : ''}
@@ -603,14 +667,23 @@ function renderResult() {
   const guidance = app.querySelector('#guidance-btn');
   if (guidance) guidance.addEventListener('click', () => {
     state.guidanceOpen = !state.guidanceOpen;
+    if (state.guidanceOpen && !state.remedy && !state.remedyLoading && !state.remedyError) {
+      runRemedy();
+      return;
+    }
     render();
     app.querySelector<HTMLElement>('#guidance-btn')?.focus();
   });
+  const remedyRetry = app.querySelector('#remedy-retry');
+  if (remedyRetry) remedyRetry.addEventListener('click', () => runRemedy());
   const gallery = app.querySelector('#gallery-btn');
   if (gallery) gallery.addEventListener('click', () => {
     state.galleryOpen = !state.galleryOpen;
     render();
     app.querySelector<HTMLElement>('#gallery-btn')?.focus();
+  });
+  app.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => openViewer(Number(btn.dataset.view)));
   });
   const share = app.querySelector('#share-btn');
   if (share) share.addEventListener('click', () => shareResult(r));
@@ -641,6 +714,57 @@ async function shareResult(r: CheckResponse) {
   } catch {
     /* user cancelled share */
   }
+}
+
+function openViewer(index: number) {
+  if (state.submitted.length === 0) return;
+  state.viewerIndex = Math.max(0, Math.min(index, state.submitted.length - 1));
+  state.sub = 'viewer';
+  render();
+  requestAnimationFrame(() => app.querySelector<HTMLElement>('#viewer-back')?.focus());
+}
+
+function renderViewer() {
+  const n = state.submitted.length;
+  const i = Math.max(0, Math.min(state.viewerIndex, n - 1));
+  app.innerHTML = `${header()}
+    <div class="body">
+      <div class="viewer-nav">
+        <button class="chip" id="viewer-prev" ${i === 0 ? 'disabled' : ''} aria-label="Previous screenshot">← Prev</button>
+        <span class="viewer-count">Screenshot ${i + 1} of ${n}</span>
+        <button class="chip" id="viewer-next" ${i === n - 1 ? 'disabled' : ''} aria-label="Next screenshot">Next →</button>
+      </div>
+      <img class="viewer-img" src="${state.submitted[i]}" alt="Submitted screenshot ${i + 1}, full size" />
+      <div class="hint">This is the redacted image that was analyzed.</div>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="viewer-back">Back</button>
+      <button class="btn primary" id="viewer-edit">Edit redactions</button>
+    </div>`;
+  const go = (delta: number) => {
+    state.viewerIndex = i + delta;
+    render();
+    requestAnimationFrame(() => {
+      const same = app.querySelector<HTMLButtonElement>(delta < 0 ? '#viewer-prev' : '#viewer-next');
+      const target = same && !same.disabled ? same : app.querySelector<HTMLElement>('#viewer-back');
+      target?.focus();
+    });
+  };
+  app.querySelector('#viewer-prev')!.addEventListener('click', () => go(-1));
+  app.querySelector('#viewer-next')!.addEventListener('click', () => go(1));
+  app.querySelector('#viewer-back')!.addEventListener('click', () => {
+    state.sub = null;
+    render();
+    requestAnimationFrame(() => {
+      const g = app.querySelector<HTMLElement>('#gallery-btn');
+      g?.focus();
+      g?.scrollIntoView({ block: 'nearest' });
+    });
+  });
+  app.querySelector('#viewer-edit')!.addEventListener('click', () => {
+    clearError();
+    setScreen('redact');
+  });
 }
 
 function showReport() {
@@ -699,7 +823,7 @@ function renderHelp() {
       <ul>
         <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
         <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
-        <li>Tap <strong>What to do now</strong> for concrete next steps — who to report to, what to block.</li>
+        <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what to block.</li>
       </ul>
 
       <h2>Tips</h2>
@@ -739,6 +863,7 @@ function renderPrivacy() {
       <ul>
         <li>Your (redacted) images are sent to our AI screening provider (OpenRouter, model <code>perplexity/pplx-decider-v1.3:free</code>) to produce the Scam / Not Scam / Invalid verdict. Sending images to this provider is processing under the Data Privacy Act of 2012 (RA 10173), which is why we ask for your explicit consent first.</li>
         <li>The current "Why is this a scam?" panel uses static guidance and does not send your images to a second model.</li>
+        <li>Tapping <strong>What to do now</strong> on a Scam result sends the same redacted screenshots to the same provider once more, to identify the scam type and pick the matching next steps. The answer is kept for that check only — reopening the panel does not send again.</li>
       </ul>
 
       <h2>What we keep</h2>
@@ -776,6 +901,7 @@ function render() {
   if (state.sub === 'report') { renderReport(); wireHome(); return; }
   if (state.sub === 'privacy') { renderPrivacy(); wireHome(); return; }
   if (state.sub === 'help') { renderHelp(); wireHome(); return; }
+  if (state.sub === 'viewer') { renderViewer(); wireHome(); return; }
   if (state.screen === 'add') renderAdd();
   else if (state.screen === 'redact') renderRedact();
   else if (state.screen === 'processing') renderProcessing();

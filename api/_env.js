@@ -14,6 +14,7 @@ export function getConfig(env = process.env) {
   return {
     mockJev: bool(env.MOCK_JEV, true), // default to mock so local runs never bill accidentally
     mockVerdict: (env.MOCK_VERDICT || 'scam').toLowerCase(),
+    mockScamType: (env.MOCK_SCAM_TYPE || 'investment').toLowerCase(),
     apiKey: env.OPENROUTER_API_KEY || '',
     model: env.JEV_MODEL || 'typesafe/jev-1.14',
     baseUrl: env.JEV_BASE_URL || 'https://openrouter.ai/api',

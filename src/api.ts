@@ -24,6 +24,19 @@ export interface ExplainResponse {
   disclaimer?: string;
 }
 
+export interface RemedyResponse {
+  request_id: string;
+  scam_type: string | null;
+  label: string | null;
+  next_steps: string[];
+  note: string | null;
+  top_probability: number | null;
+  disclaimer: string;
+  cost_usd: number | null;
+  model: string;
+  mock: boolean;
+}
+
 export interface ApiError {
   code: string;
   message: string;
@@ -79,6 +92,19 @@ export async function explainImages(images: string[], verdict: string): Promise<
     throw new ApiRequestError(res.status, (data as { error: ApiError }).error);
   }
   return data as ExplainResponse;
+}
+
+export async function identifyScamType(images: string[]): Promise<RemedyResponse> {
+  const res = await fetch('/api/remedy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ images, verdict: 'scam' }),
+  });
+  const data = (await parse(res)) as RemedyResponse | { error: ApiError };
+  if (!res.ok || (data && 'error' in data)) {
+    throw new ApiRequestError(res.status, (data as { error: ApiError }).error);
+  }
+  return data as RemedyResponse;
 }
 
 export async function sendFeedback(requestId: string, helpful: boolean, verdict?: string): Promise<void> {

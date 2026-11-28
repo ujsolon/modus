@@ -6,6 +6,7 @@
   "functions": {
     "api/check.js": { "maxDuration": 60, "memory": 1024 },
     "api/explain.js": { "maxDuration": 60, "memory": 1024 },
+    "api/remedy.js": { "maxDuration": 60, "memory": 1024 },
     "api/feedback.js": { "maxDuration": 15, "memory": 256 }
   }
 }

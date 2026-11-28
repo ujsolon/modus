@@ -100,6 +100,7 @@ async function handleApi(req, res, pathname) {
   const map = {
     '/api/check': '../api/check.js',
     '/api/explain': '../api/explain.js',
+    '/api/remedy': '../api/remedy.js',
     '/api/feedback': '../api/feedback.js',
   };
   const mod = map[pathname];

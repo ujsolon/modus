@@ -27,4 +27,9 @@ Thumbs.db
 
 # tesseract - local
 eng.traineddata
+
+# vercel
 .vercel
+
+# presentation decks
+.deck

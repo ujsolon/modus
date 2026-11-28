@@ -1,18 +1,18 @@
 # PRD: modus — PH scam detection & education PWA
 
 **Status:** Draft v0.4 — reconciled with the current F1 implementation; F2 and incomplete integrations are future scope
-**Date:** 2026-11-11
+**Date:** 2026-11-28
 **Owner:** DELL
 
 ### Current implementation snapshot
 
 The repository currently implements the F1 screenshot checker, not the full product vision below. Treat the following as-built behavior as the baseline; planned requirements and release gaps are labeled separately.
 
-- **Available:** browser file picker, paste and drag/drop; up to five images; numbered order with move buttons; client-side manual redaction; Jev verdict, static next steps, share/report/helpful actions, and an invalid-result path that lets users add screenshots.
+- **Available:** browser file picker, paste and drag/drop; up to five images; numbered order with move buttons; client-side manual redaction; Decider:free verdict in Production, static next steps, share/report/helpful actions, and an invalid-result path that lets users add screenshots.
 - **Not currently available:** F2 scam-spotting game, submission corpus/storage, Android share target, and a user-facing camera-launch control. The camera file input exists but is not connected to a visible action. The manifest has no `share_target`.
-- **Redaction gap:** manual boxes are burned into images in the browser. The server OCR backstop is opt-in and off by default. The app has not yet been deployed to Vercel; test the backstop and its hosting limits before production deployment. Until verified, the flow does not guarantee that all PII is removed before provider transmission.
+- **Redaction gap (accepted for v1):** manual boxes are burned into images in the browser. The app is live-configured at `https://modusph.vercel.app` with Decider:free. A synthetic production test with the server OCR backstop enabled returned `504` at the 60-second function limit (2026-11-28), so the backstop remains disabled. The user explicitly accepted client-side-only redaction; the flow does not guarantee that all PII is removed before provider transmission, and the privacy notice now says so.
 - **Tier-2 gap:** the "Why is this a scam?" control is shown for scam verdicts, but Tier-2 is disabled by default. It is intended to be available for launch; enable and validate it before launch.
-- **Consent gap:** consent is required before analysis and stored in localStorage. The privacy statement should clearly explain that images are sent to OpenRouter; the in-app notice currently names the provider. Unchecking the box now clears the stored value (fixed 2026-11-11).
+- **Consent disclosure:** consent is required before analysis and stored in localStorage. Both privacy surfaces name OpenRouter and Decider:free, explain client-side-only redaction, and state that the current static “Why?” panel does not send images to a second model. Unchecking the box clears the stored value.
 - **Open accessibility finding:** redaction currently requires pointer-dragging on a canvas. Canvas labels do not provide keyboard access to draw, position, or adjust redaction boxes. Add and test a keyboard-accessible redaction method before claiming the redaction flow is accessible.
 - **Validation gate:** the real-PH-corpus accuracy study is still pending. Contract and synthetic-pipeline checks do not establish classifier accuracy; this remains a public-launch gate, not a prerequisite to building the existing prototype.
 
@@ -43,18 +43,20 @@ The existing suite covers parser/verdict rules, retry classification, cost estim
 | # | Coverage gap | Status / next step |
 |---|--------------|--------------------|
 | 1 | API handler tests: request validation, consent, cost cap, redaction acknowledgement, and verdict/error branches | **Done (2026-11-12).** `tests/api-handler.test.mjs`: 25 tests across /api/check, /api/explain, /api/feedback using mock mode — no live provider calls. |
-| 2 | Browser flow tests: upload, screen transitions, consent persistence, focus, and redaction interactions | **Deferred until after the deck.** Manual browser checks are the interim validation. |
+| 2 | Browser flow tests: upload, screen transitions, consent persistence, focus, and redaction interactions | **Partially done (2026-11-28).** `tests/redaction.test.mjs` covers touch coordinate mapping, primary-pointer ownership, cancellation, lost capture, and the canvas `touch-action` rule. Full upload/redaction browser-flow and on-device mobile verification remain manual. |
 | 3 | Image pipeline behavior: pixel verification for `burnBoxes` and budget/format behavior for `fitToBudget` | **Partially done (2026-11-12).** `fitToBudget` budget/floor/throw behavior now has mock-canvas tests. `burnBoxes` pixel verification still deferred until after the deck. |
 | 4 | OCR result → bounding-box mapping and image re-encoding | **Open; deferred until after the deck.** Current tests cover target-selection rules only; add focused coverage when the OCR path is next changed or hardened. |
 | 5 | Contract parity check currently compares selected fragments rather than complete strings | **Done (2026-11-12).** Test now extracts and compares the complete Python criteria strings (adjacent-literal concatenation) against the JS exports. |
 | 6 | E2E smoke script uses a machine-specific absolute fixture path | **Done (2026-11-12).** `scripts/e2e-check.mjs` accepts the image path via CLI arg or `E2E_IMAGE` env var, with the old path as fallback. |
+
+**Mobile redaction regression (2026-11-28):** the user reported that manual redaction did not work on mobile. The canvas lacked `touch-action: none`, so a drag could be claimed as a page scroll and end in `pointercancel`, discarding the unfinished box. The redaction handler now owns one primary pointer, ignores secondary touches, clears interrupted gestures on cancellation or lost capture, and the canvas opts out of browser touch gestures. `tests/redaction.test.mjs` covers these cases; 61/61 tests, typecheck, and build pass. The fix is not deployed yet, and a real-device retest remains pending.
 
 ### Performance & reliability review (2026-11-12)
 
 | # | Finding | Resolution |
 |---|---------|-----------|
 | 1 | `fitToBudget` final fallback could return an over-budget payload (no size check after last downscale) | **Payload safety fixed; edge case remains.** Progressive downscale re-checks encoded size and throws rather than returning an over-budget payload. However, floor-scale rounding can stop early even when a nearby integer dimension pair satisfies both Jev minimum constraints (e.g. 257×307 rounds to 256×306, just under MIN_AREA). Add awkward-aspect/rounding tests and adjust the search before calling convergence complete. |
-| 2 | OCR + retries could exceed the serverless `maxDuration` (per-attempt 60s timeout × 3 attempts + backoff) | **Partially mitigated; deadline is not a hard bound yet.** The handler budgets provider attempts and backoff under `FUNCTION_BUDGET_MS` (55s default, 2s response reserve). OCR checks its deadline before each image, but an active `worker.recognize()` is not interrupted and may overrun. `/api/explain` applies `AbortSignal.timeout`, but its 5s minimum can exceed the remaining time. Harden both timeout paths and test them. Vercel plan check: Hobby supports up to 300s function duration (Vercel docs, Aug 2026), so `maxDuration: 60` is safe. **Pre-production gate: test timeout paths with `REDACTION_BACKSTOP_ENABLED=1` in Vercel.** |
+| 2 | OCR + retries could exceed the serverless `maxDuration` (per-attempt 60s timeout × 3 attempts + backoff) | **Vercel test failed (2026-11-28); backstop disabled again.** The handler budgets provider attempts and backoff under `FUNCTION_BUDGET_MS` (55s default, 2s response reserve). OCR checks its deadline before each image, but an active `worker.recognize()` is not interrupted and may overrun. A synthetic PNG with `REDACTION_BACKSTOP_ENABLED=1` returned `504` at the 60-second function limit. Harden the OCR timeout/abort path and re-test before enabling; `/api/explain` also needs its 5s minimum bounded by remaining time. |
 | 3 | Full-resolution image decode before dimension clamping creates browser memory pressure on low-end phones | **Deferred until after the deck.** Fix requires `createImageBitmap` resize options (inconsistent browser support) and cross-browser testing. |
 
 **Verification note (2026-11-12):** A current `npm test` run confirms 55/55 passing. An earlier 52/52 report was stale/incomplete; 55 is the current suite total.
@@ -70,16 +72,18 @@ The existing suite covers parser/verdict rules, retry classification, cost estim
 
 ### Deployment & operations review (2026-11-12)
 
-No live Vercel project settings or deployment were available to inspect; confirm these items in the target project before production.
+**Deployment status (2026-11-28):** Vercel project `modus` is deployed at `https://modusph.vercel.app`. Production has `JEV_MODEL=perplexity/pplx-decider-v1.3:free`, a server-only `OPENROUTER_API_KEY`, `MOCK_JEV=0`, `JEV_PRICE_PER_M_INPUT=0`, and `REDACTION_BACKSTOP_ENABLED=0`. The public alias and updated privacy page both return `200`. The first real check returned `502 upstream_busy` because OpenRouter rejected the original key; after the user replaced the key in both `.env` and Vercel, they confirmed that the live app works and API calls are routed correctly. A sanitized response payload was not captured for an independent field audit. The model catalog confirms Decider:free is live, free, and image-capable. The user accepted client-side-only redaction after the backstop's `504` failure. Automatic GitHub connection failed, so deployments are currently CLI-driven.
 
 | # | Finding | Status / next step |
 |---|---------|--------------------|
-| 1 | Deployment instructions say to set the same variables as `.env.example`, whose defaults are `MOCK_JEV=1`, Tier-2 disabled, and the redaction backstop disabled. The server also defaults to mock mode when `MOCK_JEV` is absent. | **Conditional production blocker.** Explicitly set `MOCK_JEV=0` and a server-only `OPENROUTER_API_KEY`; verify a real provider response before launch. Set `TIER2_ENABLED=1` and `TIER2_MODEL` if on-demand generative explanations are part of launch scope. Never copy mock defaults to Production. |
+| 1 | Deployment instructions say to set the same variables as `.env.example`, whose defaults are `MOCK_JEV=1`, Tier-2 disabled, and the redaction backstop disabled. The server also defaults to mock mode when `MOCK_JEV` is absent. | **Configured and user-verified (2026-11-28).** Production has a server-only `OPENROUTER_API_KEY`, `MOCK_JEV=0`, and `JEV_MODEL=perplexity/pplx-decider-v1.3:free`. After replacing the rejected original key in both `.env` and Vercel, the user confirmed that the live app works and routes API calls correctly. Tier-2 remains disabled pending a scope/model decision. |
 | 2 | Daily cost accounting falls back to process-local memory when Redis credentials are absent; it is best-effort, not a shared cap in serverless. | **Operational risk; accepted for low-traffic v1.** Configure an OpenRouter account-level spending limit; configure both Upstash variables only if shared app-side accounting is required. |
-| 3 | README says Tesseract redaction is local-only and does not run in Vercel, while performance review lists a Vercel test with `REDACTION_BACKSTOP_ENABLED=1` as a pre-production gate. | **Deployment validation open.** README corrected (2026-11-12): the backstop is now described as unverified on Vercel, not incompatible. Remaining decision: run the Vercel test before launch, or explicitly accept client-side redaction as the launch protection (the unavailable/acknowledgement path already covers it). |
+| 3 | README says Tesseract redaction is local-only and does not run in Vercel, while performance review lists a Vercel test with `REDACTION_BACKSTOP_ENABLED=1` as a pre-production gate. | **Tested and resolved by accepted risk (2026-11-28).** A synthetic PNG with the backstop enabled hit the 60-second function limit (`504`). The backstop remains disabled; the user explicitly accepted client-side-only redaction, and both privacy surfaces now state that users must cover sensitive fields themselves. |
 | 4 | No production monitoring/alerting or operational response procedure is documented for upstream failures, ambiguous billing, cost-cap errors, or Redis failures. | **Non-blocking for deck; define before public launch.** Specify where to inspect function logs and provider spend, who responds, and how to disable live calls quickly. |
 
-**Triage outcome (2026-11-12):** no code changes required — typecheck, 55/55 tests, build, and Redis fail-closed behavior all verified. The README wording in finding 3 is fixed; every remaining item is deployment-time configuration or a launch decision (Production env with `MOCK_JEV=0` + real key + one verified live response, Tier-2 scope, OpenRouter account-level spend limit, backstop disposition, monitoring notes).
+**Triage outcome (2026-11-12):** no code changes required — typecheck, 55/55 tests, build, and Redis fail-closed behavior all verified. The README wording in finding 3 was fixed; remaining items were deployment-time configuration or launch decisions.
+
+**Deployment outcome (2026-11-28):** Vercel deployment completed at `https://modusph.vercel.app`; the public alias and updated privacy page were verified. Production has the server-only key, Decider:free, `MOCK_JEV=0`, zero token-fallback price, and the backstop disabled. The user accepted client-side-only redaction. The first live check returned `502` because the original key was rejected; after the user replaced the key in both `.env` and Vercel, they confirmed that the app works and API calls are routed correctly. A sanitized response payload and the OpenRouter account-level spending limit remain to be confirmed. Tier-2 scope and monitoring remain launch decisions.
 
 ### Full code review suite — required before the next major deployment
 
@@ -146,10 +150,10 @@ Before the next major deployment, repeat and close out the full review across al
 **Planned integration:** investigate and verify camera capture and Android Web Share Target before an Android launch; neither is currently wired. Web Share Target is unsupported on iOS Safari ([WebKit #194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so upload remains the universal fallback. The app is not yet deployed to Vercel; test the optional server-side redaction backstop in the intended hosting environment before production and do not promise complete redaction until verified (see §9).
 
 **Multi-screenshot input:**
-- Accept **1–5 screenshots** per check (MVP limit). One screenshot often cuts off a mobile thread; multi-input is a first-class path, not an edge case.
+- Accept **1–10 screenshots** per check (limit decided 2026-11-24; the current UI still caps at five). One screenshot often cuts off a mobile thread; multi-input is a first-class path, not an edge case. API support through ten was verified on 2026-11-24 (`200`, parsed probabilities, $0.000480984, 641.7 ms); the UI cap can now be raised independently of the API feasibility gate.
 - **Order = chronological, user-controlled.** Default to selection order; the current UI uses numbered badges and move-earlier/move-later buttons (not drag-to-reorder). No auto-sorting — timestamps are frequently cropped out.
 - Guidance at upload: "Include the sender header (name/number) and as much of the thread as you can."
-- Limit rationale: Jev input cost scales linearly (**measured: 5 images ≈ $0.00025 total** — trivial), latency budget, mobile UI simplicity. Revisit limit based on Invalid-rate data.
+- Limit rationale: Jev input cost scales linearly (**measured: 5 images $0.000249648; 10 images $0.000480984**), plus latency and mobile UI simplicity. Revisit the limit using real-corpus Invalid-rate and ordering-quality data; API feasibility is no longer the blocker.
 - `Invalid` / low-confidence verdicts CTA **"Add more screenshots"** rather than dead-ending.
 
 **Result screen contains:**
@@ -229,7 +233,7 @@ F1 submissions (consented) → redacted corpus → F2 game items → human label
 
 ```
 [PWA client — browser]
-  file picker / paste / drag-drop (1–5 images, user-ordered)
+  file picker / paste / drag-drop (1–10 planned; 1–5 as built, user-ordered)
   → manual client-side redaction boxes (burned into image pixels)
   → image preprocessing (verified API constraints):
       webp/HEIC → PNG/JPEG only · EXIF rotate-then-strip (API does NOT apply EXIF)
@@ -242,7 +246,9 @@ F1 submissions (consented) → redacted corpus → F2 game items → human label
       (D5: no scenario_context text in Tier-1 — the model judges what the user sees)
   → POST https://openrouter.ai/api/alpha/decisions
       (do NOT use /api/v1/systemone — different envelope, 404s)
-      model PINNED: typesafe/jev-1.14 (dated snapshot per release; never ship jev-latest)
+      model via JEV_MODEL env (as-built default typesafe/jev-1.14, dated snapshot);
+      decided 2026-11-28: pplx-decider-v1.3:free default + MS-Dec fallback (§7.2)
+      — fallback wiring not yet built; never ship an unpinned alias
       questions.verdict: choice {scam, not_scam, invalid} + per-label criteria
   → strict parse (never silently repair): only type+choice required;
       probabilities/confidence optional → handle both branches;
@@ -261,15 +267,17 @@ F1 submissions (consented) → redacted corpus → F2 game items → human label
   future: consented submissions → redacted corpus → game items → training/eval sets
 ```
 
-**OCR for classification:** not needed — Jev accepts images natively and multi-image is verified live. Tesseract is not used for classification. The current code has an optional Tesseract server redaction backstop, disabled by default; Vercel hosting has not yet been tested. Manual client redaction is the active layer; this is a release concern because it cannot ensure users covered every sensitive field.
+**OCR for classification:** not needed — Jev accepts images natively and multi-image is verified live. Tesseract is not used for classification. The optional Tesseract server redaction backstop was tested on Vercel on 2026-11-28 and hit the 60-second function limit (`504`) on a synthetic PNG, so it is disabled again. Manual client redaction is the active layer; this remains a release concern because it cannot ensure users covered every sensitive field.
 
-**Jev vs LLM-based classification: validated at contract level, not yet at accuracy level.** The live smoke test (Stage 0) verified endpoint, schema, image handling, probabilities, cost, and latency; Stage 1 proved the pipeline on a synthetic scaffold. **Tagalog/Taglish accuracy and real-corpus precision remain unverified** (handoff §8) — this is still the go/no-go gate for launch. The hybrid stands with one change: Tier-2 is now on-demand via the "Why?" button, not automatic.
+**Jev vs LLM-based classification: validated at contract level, not yet at accuracy level.** Stage 0 verified endpoint, schema, image handling through 10 images, probabilities, cost, and latency; Stage 1 proved the pipeline on a synthetic scaffold. **Tagalog/Taglish accuracy and real-corpus precision remain unverified** (handoff §8) — this is still the go/no-go gate for launch. The hybrid stands with one change: Tier-2 is now on-demand via the "Why?" button, not automatic.
 
 ### 7.1 Eval-First Model Study (P0 — separate repo)
 
 **Decision: finish the study before public launch.** The F1 prototype already exists; the study gates claims and public release, not prototype development. The riskiest assumption remains decision-model performance on common PH scams. The study lives in a **separate sibling repo** (research lifecycle, sensitive corpus with its own consent/redaction pipeline, plugs into the existing PH-language LLM benchmarking initiative). This repo stays product-only.
 
-**Status (2026-11-10, per `JEV_INTEGRATION_HANDOFF.md`):** Stage 0 (live contract + cost/latency smoke) passed; Stage 1 (synthetic scaffold) passed — pipeline proven, classifier accuracy not. Stage 2 on a real PH corpus (this section's design) is pending and remains the launch gate.
+**Status (2026-11-24, per `JEV_INTEGRATION_HANDOFF.md`):** Stage 0 passed, including the ten-image probe ($0.000480984, 641.7 ms, `200`, parsed probabilities); Stage 1 (synthetic scaffold) passed — pipeline proven, classifier accuracy not. Stage 2 on a real PH corpus (this section's design) is pending and remains the launch gate.
+
+**Status (2026-11-28):** partial benchmark results landed in the sibling repos — pasya BATAYAN recreation (decision models lead macro F1; MS-Dec 81.46 MEAN, third of eight, unseparated from Decider; Decider leads cost) and pasya-scam ScamBench Original FINAL (§7.2). The classification schema was adopted in `modus_decisions_gate/CLASSIFICATION_HANDOVER.md` (11 types + `other`, R1–R14 flags, classifications only — no evidence quotes this version). The corpus table below is **superseded** by that handover §3 (crosswalk in its §5); targets computed against it are being re-derived.
 
 **Corpus design:** curated matrix of common PH scams —
 
@@ -313,6 +321,56 @@ F1 submissions (consented) → redacted corpus → F2 game items → human label
 
 **→ Integration handoff:** [`JEV_INTEGRATION_HANDOFF.md`](JEV_INTEGRATION_HANDOFF.md) — verified API request/response shape, image constraints, cost/latency, error/retry behavior, and web/Android wiring for Tier-1 (Jev). Stage 0 contract + live smoke passed; Filipino/Taglish accuracy on the real corpus is still pending (§8 of that doc).
 
+### 7.2 Model selection (decided 2026-11-28 — provisional)
+
+**Decision:** deploy with **`perplexity/pplx-decider-v1.3:free`** (Decider:free) as the
+default Tier-1 model and **`microsoft/microsoft-decision-1.1`** (MS-Dec; pinned snapshot
+`-20261117`) as fallback. Jev stays as an eval arm / alternative. **Provisional:** adjust
+when the pending results (Rewritten split, scam-type task, full cost/latency, real PH
+corpus) say otherwise. Prod code still defaults to Jev (`JEV_MODEL` env); the default
+switch is env config at deploy, the fallback is new code (§11).
+
+**Evidence (verified from sibling-repo run files, 2026-11-28):**
+
+- *pasya BATAYAN recreation* (`pasya/runs/FINDINGS.md` F39): decision models lead macro
+  F1; MS-Dec MEAN 81.46 [79.61, 83.02], third of eight, unseparated from Decider above;
+  Decider leads cost. Impression: Decider-first with an alternate on low confidence.
+- *pasya-scam ScamBench Original FINAL* (`pasya-scam/runs/FINDINGS.md` S18; English text,
+  n=3,670, first_draw, paired 95% CI): **Luna-Dec F1 97.98 significantly beats all seven
+  other arms**; control GPT-4o-mini 96.77; MS-Dec 96.62 and Jev 96.62 tie the control;
+  **Decider (v1.2) 95.92 is significantly below the control** — P 99.94 / R 92.21
+  (misses scams rather than false-alarms; employment recall 84.1 is its weakest cell).
+  Original metered cost: Decider $0.03777 / 3,670 items (cheapest), MS-Dec $0.07444.
+
+**Rationale recorded:** free tier ($0/check) + the highest precision of any arm — false
+accusations are the costlier error (§10) — with the fallback covering misses, low
+confidence, and errors. The tension is explicit: Decider is the *weakest* arm on scam F1
+so far, so the fallback may carry real load; the choice is cost/precision-driven, not
+F1-driven, and revisitable.
+
+**Caveats and constraints (all material):**
+
+1. **Version gap:** ScamBench measured Decider **v1.2**; the deploy default is
+   **v1.3:free**. The free slug is capability-verified on the decisions surface
+   (`pasya/runs/probe-pplx13`: `200`, snapshot `pplx-decider-v1.3-20261112`,
+   probabilities + confidence returned) but its **scam accuracy is unmeasured**.
+2. **Modality gap:** ScamBench is English text, not Taglish screenshots. The real-corpus
+   launch gate (§7.1) is unchanged.
+3. **Pending results:** Rewritten loops finished but 2,749 transport-gap resumes are
+   unfilled (S19 blocker — do not score gaps as zero); scam-type full runs and complete
+   cost/latency observations pending.
+4. **Free-tier rate limits unknown.** v1.2 429'd on the 45th of 150 back-to-back requests
+   (measured 2026-11-11, per-provider). Quota exhaustion must route to the fallback or
+   fail gracefully; probe limits before public launch.
+5. **MS-Dec quirk:** Azure's validator rejects empty criteria values — the app must send
+   criteria prose (it already does).
+6. **Fallback trigger design:** must use numeric confidence / error / refusal, **not** the
+   certainty flag (constant on Decider in pasya toxicity). Threshold fit on dev scam data,
+   never post-hoc; Decider's confidence was anti-correlated with catching toxic content,
+   so validate orientation on scams. Adding questions shifts probabilities (measured
+   |Δ| ≤ 0.10) — any contract extension needs the verdict-regression A/B
+   (`CLASSIFICATION_HANDOVER.md` §6).
+
 ## 8. Cost Model (rough, verify before committing)
 
 | Component | Cost/check | Notes |
@@ -326,10 +384,12 @@ Latency (measured, 79-item study run): Tier-1 p50 ≈ 618 ms, p95 ≈ 792 ms. Bu
 
 Conclusion: running this free is plausible — confirmed by measured costs, not brochure math. Competitor paywalls are upsell strategy, not cost necessity. Stage 0 smoke test already done per cost-gating practice ($0.0108 / 79-item run).
 
+**Update (2026-11-28, §7.2 decision):** the decided default Decider:free is **$0/check** (free tier); the MS-Dec fallback measured ≈$2.0e-5 per text item on ScamBench ($0.07444 / 3,670). Free-tier quota exhaustion can force paid fallback, so "free" is best-effort, not guaranteed — the OpenRouter account-level spend limit remains the real backstop (the in-memory daily cap is per-instance, best-effort). Jev row above retained for the alternative arm.
+
 ## 9. Privacy & Legal Requirements
 
 - **RA 10173 (Data Privacy Act):** provider-transmission consent is required before images are sent to OpenRouter. A privacy policy, data minimization, retention limits, and NPC registration assessment if volume grows remain requirements.
-- **As-built redaction:** user-drawn boxes are burned into the image in the browser. Server OCR redaction is optional and off by default. The app has not yet been deployed to Vercel, so hosting compatibility and performance remain to be tested before production. Until the backstop and end-to-end redaction behavior are verified, do not claim all PII is removed before OpenRouter transmission. If optional redaction tooling is enabled but unavailable, the API warns and offers an acknowledgement flow rather than silently proceeding.
+- **As-built redaction:** user-drawn boxes are burned into the image in the browser. The app is deployed to Vercel in mock mode. Server OCR redaction was tested there on 2026-11-28: a synthetic PNG with the backstop enabled returned `504` at the 60-second function limit, so it is disabled again. Until the backstop is fixed and re-tested, or client-side-only redaction is explicitly accepted, do not claim all PII is removed before OpenRouter transmission. If optional redaction tooling is enabled but unavailable, the API warns and offers an acknowledgement flow rather than silently proceeding.
 - **Retention:** current F1 does not persist images as a corpus; uploaded images are processed for the request and also retained in the browser's in-memory session for the result/gallery and optional explanation request. Verify provider-side retention terms and document them before launch.
 - **RA 10175 (Cybercrime Prevention Act)** and **SIM Registration Act:** no public per-number accusations in v1; any future tagging must be aggregate-only ("47 people flagged this number") with reporter accountability (F3).
 - FB content: never scrape; the app becomes the submission channel. Corpus items require submitter consent + redaction.
@@ -347,7 +407,7 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 ## 11. Roadmap
 
 - **P0 — F1 prototype (current):** implemented PWA screenshot flow, client preprocessing/redaction, Jev verdict, static next steps, and result actions. Not all planned integrations are wired; see the current implementation snapshot above.
-- **P1 — Release readiness:** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy remains pending and is a public-launch go/no-go** (handoff §8). Also test redaction in the intended hosting environment, ensure the privacy statement clearly discloses OpenRouter, enable and validate Tier-2 for launch (cost guard added), and run the multi-image ordering check on real captures. Consent withdrawal behavior is fixed (2026-11-11).
+- **P1 — Release readiness:** Stage 0 (live contract + smoke) **passed**; Stage 1 (synthetic scaffold, ~120 items / 79-item locked run) **passed — pipeline proven, classifier not**. **Stage 2 / real-corpus Taglish accuracy remains pending and is a public-launch go/no-go** (handoff §8). **Vercel deployment completed (2026-11-28):** `https://modusph.vercel.app`, Decider:free configured, server-only key loaded, `MOCK_JEV=0`, 55/55 tests + typecheck + build passing. The backstop test failed (`504`); the user accepted client-side-only redaction and the privacy copy was corrected. The first live check returned `502` because OpenRouter rejected the current `.env` key (`401`). **Next:** replace the key, re-sync Vercel, and retry the user-run live check; confirm an OpenRouter account spend limit; then model-fallback wiring (Decider:free → MS-Dec on low confidence / error / refusal) with a dev-fit trigger threshold, followed by the classification contract extension after gate-repo probes and re-benchmark. Tier-2 scope, monitoring, and the real-corpus accuracy gate remain public-launch items.
 - **P2 — F1 launch:** after release gates, ship the web-first checker with accurate privacy disclosures, validated verdict language, and reliable explanation availability.
 - **P3 — F2 and education:** F2 and the consented corpus remain intended future product scope, not part of the current F1 checker. Define timing, author its corpus/context, and establish safe, consented sourcing before building.
 - **Android launch readiness:** before an Android launch, investigate and verify camera capture and Android share-target integration; these are not currently wired and are not assumed to be needed for the current web-first F1 scope.
@@ -355,21 +415,25 @@ Conclusion: running this free is plausible — confirmed by measured costs, not 
 
 ## 12. Open Questions
 
-**Resolved:** platform = **web-first PWA** (native Android deferred); planned hosting = **Vercel** (static frontend + serverless function backend; note body-size limits and client compression; app not yet deployed there); Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability**; Tier-2 intended to be **available on-demand at launch, free, and without registration**, but disabled by default in the current configuration; OCR is not used for classification; name = **modus**. Android share target and camera launch are not wired in the current app and need assessment before Android launch.
+**Resolved:** platform = **web-first PWA** (native Android deferred); hosting = **Vercel**, deployed 2026-11-28 at `https://modusph.vercel.app` with live Decider:free calls user-verified after the credentials were replaced; redaction = **client-side-only accepted by the user**, server OCR backstop disabled after its Vercel `504`; Jev multi-image = **native, verified live** (one ordering eyeball check remains); abstention threshold = **0.5 on top probability**; Tier-2 intended to be **available on-demand at launch, free, and without registration**, but disabled by default in the current configuration; OCR is not used for classification; name = **modus**. Android share target and camera launch are not wired in the current app and need assessment before Android launch.
 
 **Open — decisions required:**
-1. **Redaction release posture:** test the optional server backstop and its compatibility/performance in the intended hosting environment before production; decide whether it meets the launch requirement or needs an alternative. Never imply complete automatic PII removal without verification.
+1. **Live response audit and spend backstop:** the user confirmed that live Decider calls work after replacing the rejected original key in `.env` and Vercel. Confirm the returned `model`, `mock:false`, verdict, `cost_usd`, and latency from a sanitized response, and configure an OpenRouter account-level spending limit; the in-memory daily cap is not a hard backstop.
 2. **Tier-2 model choice and validation** — pending PH-language benchmark; choose and enable a launch-ready model, then validate explanation quality and latency.
 3. **F2 timing and corpus authoring:** F2 remains intended future scope. Decide when to build it and, if approved, who writes its initial items and whether 100 items is the launch bar.
 4. **Data retention specifics:** how long redacted images persist without corpus consent; deletion/self-service removal flow.
 5. 1326 hotline / PNP ACG partnership or official referral link feasibility.
 6. **Keyboard-accessible redaction:** add a non-pointer method to select and adjust redaction regions, then verify the complete flow with keyboard-only use and assistive technology.
+7. **Fallback trigger and threshold (§7.2):** numeric-confidence gate vs. error/refusal-only; fit on dev scam data; validate confidence orientation on scams before trusting it.
+8. **Free-tier viability:** probe Decider:free rate limits / daily quota on the decisions surface; decide behavior on quota exhaustion (fallback vs. graceful failure).
+9. **Pending benchmark results:** ScamBench Rewritten resumes (2,749 gaps), scam-type full runs, cost/latency — may revise the §7.2 model decision. Dataset licence decisions (ScamBench CC BY-NC, bwandowando CC BY-NC-SA, Fraud-R1 research-only gate) before any corpus use.
 
 ## 13. References
 
 - `SPEC.md` (this repo) — v1.0 implementation spec: screens, API contracts, preprocessing, two-layer redaction, privacy constraints, test plan
 - `JEV_INTEGRATION_HANDOFF.md` (this repo) — verified API contract, image constraints, response parsing, cost/latency measurements, error handling
-- Parent eval study repo: `modus_decisions_gate` (Stage 0/1 code: `evalgate/jev.py`, `contract.py`, `runlog.py`, `harness.py`)
+- Parent eval study repo: `modus_decisions_gate` (Stage 0/1 code: `evalgate/jev.py`, `contract.py`, `runlog.py`, `harness.py`; adopted classification schema: `CLASSIFICATION_HANDOVER.md`)
+- Benchmark evidence: `pasya/runs/FINDINGS.md` (BATAYAN recreation, F39 MS-Dec), `pasya-scam/runs/FINDINGS.md` (ScamBench S18 Original FINAL, S19 Rewritten blocker), `pasya-scam/handover-scambench.md` (port plan)
 - isthisspam.org + [Android app](https://play.google.com/store/apps/details?id=org.isthisspam.app)
 - [Aura Spot the Scam](https://www.aura.com/resources/spot-the-scam)
 - Trend Micro ScamCheck (Google Play)

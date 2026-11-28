@@ -1,9 +1,9 @@
 # modus
 
 PH scam-detection PWA (v1.0: F1 screenshot check). Send 1–5 screenshots of a
-conversation, get a **Scam / Not Scam / Invalid** verdict from the Jev decision
-model (`typesafe/jev-1.14` via OpenRouter), with a free "Why is this a scam?"
-explanation button (Tier-2, off by default).
+conversation, get a **Scam / Not Scam / Invalid** verdict from OpenRouter's
+Decider:free decision model (`perplexity/pplx-decider-v1.3:free` in Production),
+with a static "Why is this a scam?" panel (Tier-2 remains off).
 
 See `PRD.md` for product scope, `SPEC.md` for the implementation spec, and
 `JEV_INTEGRATION_HANDOFF.md` for the verified API contract.
@@ -38,18 +38,20 @@ Set `MOCK_VERDICT` in `.env` and restart:
 Frontend dev loop with hot reload: `npm run dev` (Vite on :5173 proxies `/api`
 to :3000 — run `npm run dev:api` alongside).
 
-## Live mode (real OpenRouter calls — costs money)
+## Live mode (real OpenRouter calls)
 
-**You run billable calls yourself, with your own key.**
+**You run live calls yourself, with your own key.**
 
 1. `cp .env.example .env`
-2. Set `OPENROUTER_API_KEY=sk-or-v1-...` and `MOCK_JEV=0` in `.env`
+2. Set `OPENROUTER_API_KEY=sk-or-v1-...` and `MOCK_JEV=0` in `.env`; set `JEV_MODEL=perplexity/pplx-decider-v1.3:free` to match Production.
 3. `npm start`, submit screenshots as usual.
 
 Guards: `DAILY_COST_CAP_USD` (default $5) → 503 when exceeded; per-check cost
 is measured from `usage.cost` and logged (metadata only, never image bytes).
-A 5-image check costs ≈ $0.00025. Timeouts are flagged `billing_ambiguous`
-(504) because the provider may have charged a call that never completed.
+Production Decider:free currently reports $0/check, subject to provider quotas.
+Paid alternatives such as Jev historically cost ≈ $0.00025 for five images.
+Timeouts are flagged `billing_ambiguous` (504) because the provider may have
+charged a call that never completed.
 
 ## Optional: Layer-2 redaction backstop
 
@@ -69,8 +71,8 @@ npm test
 Covers: strict parser branches (choice/refusal/noprob/malformed/probability
 sum + label set), abstention boundaries (0.499/0.5/0.501), evidence bands,
 retry policy, cost accounting, mock-payload pipeline, redaction pure rules,
-and the Jev image-dimension math. Criteria strings are asserted byte-identical
-to the frozen study contract (and cross-checked against
+touch-redaction gestures, and the Jev image-dimension math. Criteria strings are
+asserted byte-identical to the frozen study contract (and cross-checked against
 `modus_decisions_gate/evalgate/contract.py` when that repo is present).
 
 API smoke test against a running server (mock mode):
@@ -82,9 +84,7 @@ API smoke test against a running server (mock mode):
 Set the same env vars from `.env.example` in the Vercel project settings.
 The backend is plain ESM JavaScript — no server build step.
 
-Note: the Layer-2 Tesseract backstop is not yet verified on Vercel serverless;
-a deployment test with `REDACTION_BACKSTOP_ENABLED=1` is a pre-production gate
-(see PRD). Until then, Layer-1 client redaction is the deployed protection.
+The deployed app is at https://modusph.vercel.app. Production is configured for `perplexity/pplx-decider-v1.3:free` with a server-only key and `MOCK_JEV=0`. An initial live check failed with `502` because OpenRouter rejected the original key; after the user replaced the key in both `.env` and Vercel, they confirmed that the app works and API calls are routed correctly. The model catalog confirms the slug is live, free, and image-capable. The Layer-2 Tesseract backstop remains disabled, and the user accepted client-side-only redaction for v1.
 PNG icons (`icon-192.png` etc.) are deferred — the SVG icon is used everywhere;
 add PNGs before a public Play Store/TWA push.
 

@@ -43,7 +43,7 @@ Top-level keys: `model`, `state`, `questions`.
 }
 ```
 
-- **`state` is an ordered array** mixing plain strings (text context) and image parts. Images are read in array order → this is how the F1 **1–5 chronological screenshots** are sent. **Native multi-image works** (confirmed in docs + live 2-/5-image probes; the only residual eyeball check is strict ordering — see §8).
+- **`state` is an ordered array** mixing plain strings (text context) and image parts. Images are read in array order. Native multi-image is verified live through **10 screenshots**: the 2026-11-24 ten-image probe returned `200`, parsed probabilities, 11,452 input tokens, $0.000480984, and 641.7 ms. Strict semantic ordering still needs the manual capture eyeball (see §8).
 - **`criteria` maps each label to guidance**; `instructions` is optional. The label set `scam | not_scam | invalid` is the product's verdict vocabulary directly.
 - **Text in `state` is allowed but the study's protocol is images-only** — `scenario_context` was deliberately never sent to the classifier (screenshots-only, per study decision D5). For the product Tier-1, keep it images-only too: the model should judge what the user sees, not a description. If you later add text, re-benchmark.
 
@@ -111,7 +111,7 @@ Top-level keys: `model`, `state`, `questions`.
 
 Cost model fit exactly across all Stage 0 probes:
 - `input_tokens ≈ 440 + 1101 × (n_images)`; `cost = tokens × $0.042 / 1e6`; **output free**.
-- Per check: text-only $1.89e-5 · 1 img $6.5e-5 · 2 img $1.11e-4 · **5 img $2.5e-4** (5 images ≈ $0.00025, i.e., the PRD §6 "trivial" claim is even conservative — confirmed).
+- Per check: text-only $1.89e-5 · 1 img $6.5e-5 · 2 img $1.11e-4 · **5 img $2.5e-4** (measured). **10 img $0.000480984** (measured 2026-11-24: 11,452 input tokens, 641.7 ms). Six-check Stage 0 total: **$0.0009899**; reconcile against the OpenRouter usage page before treating it as billing-confirmed.
 - **Latency (measured, 79-item run):** p50 ≈ 618 ms, p95 ≈ 792 ms per single call (image probes in long-context mode). Comfortably inside the PRD "time-to-verdict p95 < 5s" budget even with one Tier-2 explanation call + retries — but measure end-to-end with the explanation LLM included, not Tier-1 alone.
 
 ## 7. Error handling & retries (verified)
@@ -131,7 +131,7 @@ Cost model fit exactly across all Stage 0 probes:
 
 1. **Filipino/Taglish accuracy** — unverified; scaffold's `language` tags are metadata. Pending real corpus. ← the whole reason this study gates product work.
 2. **Real scam detection precision/recall** — Stage 1 was synthetic plumbing; the ~high accuracy there proves the harness works, not the classifier.
-3. **Strict multi-image chronological ordering** — docs + live 2-/5-image calls succeed and parse; the final manual eyeball that image *order* is preserved verbatim was the one open Stage 0 item. Verify once against your own captures before relying on ordering for multi-shot threads.
+3. **Strict multi-image chronological ordering** — docs + live 2-/5-/10-image calls succeed and parse; the sanitized ten-image request contains ten image parts in order, but the final manual eyeball that semantic image *order* is preserved remains open. Verify once against your own captures before relying on ordering for multi-shot threads.
 4. **Stage 2 confirmation** — deferred; this handoff assumes a favorable outcome per the current go-ahead. If Stage 2 changes thresholds/floors, update §5.
 
 ## 9. Architecture fit (maps to PRD §7)

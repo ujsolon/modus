@@ -193,7 +193,7 @@ export async function decideOnce(cfg, imageDataUrls, { fetchImpl = fetch, signal
   return { status: resp.status, payload, requestId, latencyMs, usage };
 }
 
-// ---- mock path (MOCK_JEV=1) — exercises the full parse/abstention pipeline
+// ---- mock path (MOCK_MODE=1) — exercises the full parse/abstention pipeline
 // with no key and no billing. MOCK_VERDICT selects the branch under test. ----
 
 export function mockPayload(kind = 'scam') {
@@ -233,6 +233,8 @@ export function mockPayload(kind = 'scam') {
 
 export async function decideMock(cfg, imageDataUrls) {
   const payload = mockPayload(cfg.mockVerdict);
+  // reflect the configured arm so mock responses show which model they simulate
+  payload.model = `${cfg.model}-mock`;
   // fix usage.cost to reflect the actual image count for realistic cost logging
   const n = imageDataUrls.length;
   const tokens = 440 + 1101 * n;

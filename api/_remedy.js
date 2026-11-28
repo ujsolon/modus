@@ -201,7 +201,7 @@ export async function decideTypeOnce(cfg, imageDataUrls, { fetchImpl = fetch, si
   return { status: resp.status, payload, requestId, latencyMs, usage: payload?.usage || {} };
 }
 
-// ---- mock path (MOCK_JEV=1): deterministic type, no key, no billing ----
+// ---- mock path (MOCK_MODE=1): deterministic type, no key, no billing ----
 
 export function mockTypePayload(kind = 'investment') {
   const answers = { [TYPE_QUESTION]: {} };
@@ -228,6 +228,7 @@ export function mockTypePayload(kind = 'investment') {
 
 export async function decideTypeMock(cfg, imageDataUrls) {
   const payload = mockTypePayload(cfg.mockScamType);
+  payload.model = `${cfg.model}-mock`;
   const n = imageDataUrls.length;
   const tokens = 440 + 1101 * n;
   payload.usage.input_tokens = tokens;

@@ -27,6 +27,7 @@ import {
   billingAmbiguous,
   dailyLimit,
   json,
+  err,
 } from './_response.js';
 
 const MAX_IMAGES = 10;
@@ -42,6 +43,7 @@ function approxDecodedBytes(dataUrl) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');
   const cfg = getConfig();
+  if (cfg.modelError) return err(res, 500, 'config_error', cfg.modelError, false);
   const requestId = crypto.randomUUID();
   // Function-level deadline: OCR, all provider attempts, backoff, and response
   // handling must fit inside this budget (vercel.json maxDuration is the hard
@@ -91,11 +93,11 @@ export default async function handler(req, res) {
   // --- call Jev (mock or real, with retry policy) ---
   let attemptResult = null;
   let lastStatus = 0;
-  if (cfg.mockJev) {
+  if (cfg.mockMode) {
     attemptResult = await decideMock(cfg, analysisImages);
   } else {
     if (!cfg.apiKey || cfg.apiKey.includes('REPLACE_ME')) {
-      return upstreamBusy(res, 'Server is missing an OpenRouter key (or MOCK_JEV should be enabled).');
+      return upstreamBusy(res, 'Server is missing an OpenRouter key (or MOCK_MODE should be enabled).');
     }
     for (let attempt = 0; attempt < cfg.maxAttempts; attempt++) {
       // Never start an attempt that cannot finish inside the remaining budget.
@@ -191,6 +193,6 @@ export default async function handler(req, res) {
     disclaimer: DISCLAIMER,
     cost_usd: costUsd,
     model: attemptResult.payload?.model || cfg.model,
-    mock: cfg.mockJev,
+    mock: cfg.mockMode,
   });
 }

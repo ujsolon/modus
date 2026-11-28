@@ -42,6 +42,7 @@ import {
   billingAmbiguous,
   dailyLimit,
   json,
+  err,
 } from './_response.js';
 
 const MAX_IMAGES = 10;
@@ -57,6 +58,7 @@ function approxDecodedBytes(dataUrl) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return badRequest(res, 'Use POST.');
   const cfg = getConfig();
+  if (cfg.modelError) return err(res, 500, 'config_error', cfg.modelError, false);
   const requestId = crypto.randomUUID();
   const deadline = Date.now() + cfg.functionBudgetMs;
   const RESPONSE_RESERVE_MS = 2000;
@@ -111,11 +113,11 @@ export default async function handler(req, res) {
 
   let attemptResult = null;
   let lastStatus = 0;
-  if (cfg.mockJev) {
+  if (cfg.mockMode) {
     attemptResult = await spec.decideMock(cfg, images);
   } else {
     if (!cfg.apiKey || cfg.apiKey.includes('REPLACE_ME')) {
-      return upstreamBusy(res, 'Server is missing an OpenRouter key (or MOCK_JEV should be enabled).');
+      return upstreamBusy(res, 'Server is missing an OpenRouter key (or MOCK_MODE should be enabled).');
     }
     for (let attempt = 0; attempt < cfg.maxAttempts; attempt++) {
       const remaining = deadline - RESPONSE_RESERVE_MS - Date.now();
@@ -212,6 +214,6 @@ export default async function handler(req, res) {
     disclaimer: DISCLAIMER,
     cost_usd: costUsd,
     model: attemptResult.payload?.model || cfg.model,
-    mock: cfg.mockJev,
+    mock: cfg.mockMode,
   });
 }

@@ -213,12 +213,11 @@ body {
   line-height: 1.55;
   color: var(--text);
 }
-.accordion-body .steps li { counter-increment: stepc; }
-.accordion-body .steps { counter-reset: stepc; }
 .accordion-body .steps li::before {
-  content: counter(stepc) ".";
-  position: absolute; left: 4px; top: 0;
-  color: var(--muted); font-weight: 700; font-size: 13px;
+  content: "";
+  position: absolute; left: 9px; top: 8px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--primary);
 }
 .accordion-body .flags li::before {
   content: "🚩";

@@ -523,7 +523,7 @@ function guidanceBody(r: CheckResponse): string {
   if (r.verdict === 'invalid') {
     return `<div class="card">
       <div class="remedy-intro">To get better results</div>
-      <ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+      <ul class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
     </div>`;
   }
   if (state.remedyLoading) {
@@ -532,15 +532,21 @@ function guidanceBody(r: CheckResponse): string {
   }
   if (state.remedy) {
     const m = state.remedy;
-    const intro = m.label ? `${m.label} — ${isScam ? 'what to do' : 'what this is'}` : 'What to do now';
+    const generic = !isScam && (!m.message_type || m.message_type === 'other');
+    const intro = generic
+      ? 'No straightforward scam type'
+      : m.label
+        ? `${m.label} — ${isScam ? 'what to do' : 'what this is'}`
+        : 'What to do now';
     return `<div class="card">
       <div class="remedy-intro">${escapeHtml(intro)}</div>
+      ${generic ? '<div class="hint remedy-note">General guidance below.</div>' : ''}
       ${m.note ? `<div class="hint remedy-note">${escapeHtml(m.note)}</div>` : ''}
       ${m.mock ? '<div class="hint remedy-note">Mock classification — canned answer, no provider call.</div>' : ''}
-      <ol class="steps">${m.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+      <ul class="steps">${m.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
     </div>`;
   }
-  const steps = `<ol class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`;
+  const steps = `<ul class="steps">${r.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
   if (state.remedyError) {
     return `<div class="card"><div class="limit">${escapeHtml(state.remedyError)}</div>${steps}<button class="remedy-retry" id="remedy-retry">Try again</button></div>`;
   }

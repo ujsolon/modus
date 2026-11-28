@@ -1,5 +1,5 @@
 // API handler tests: /api/check, /api/explain, /api/feedback.
-// Uses mock mode (MOCK_JEV=1) — no real API calls, no billing.
+// Uses mock mode (MOCK_MODE=1) — no real API calls, no billing.
 // Run: npm test
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,8 @@ import remedyHandler from '../api/remedy.js';
 import { buildTypeRequest, SCAM_TYPES, TYPE_QUESTION } from '../api/_remedy.js';
 import { buildClassifyRequest, MESSAGE_TYPES, MESSAGE_QUESTION } from '../api/_classify.js';
 import { NEXT_STEPS } from '../api/_templates.js';
+import { resolveModel, MODEL_ARMS, CHAT_ARMS } from '../api/_models.js';
+import { getConfig } from '../api/_env.js';
 
 const TINY_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12P4DwQACfsB/eRkLQ0AAAAASUVORK5CYII=';
@@ -31,25 +33,35 @@ function makeReq(body, method = 'POST') {
 const validConsent = { provider_transmission: true };
 
 function setEnv(overrides = {}) {
-  process.env.MOCK_JEV = '1';
+  process.env.MOCK_MODE = '1';
   process.env.MOCK_VERDICT = overrides.mockVerdict || 'scam';
   process.env.MOCK_SCAM_TYPE = overrides.mockScamType || 'investment';
   process.env.MOCK_MESSAGE_TYPE = overrides.mockMessageType || 'personal';
   process.env.DAILY_COST_CAP_USD = overrides.costCap || '5';
   process.env.REDACTION_BACKSTOP_ENABLED = overrides.backstop || '0';
   process.env.TIER2_ENABLED = overrides.tier2 || '0';
+  if (overrides.modelArm) process.env.MODEL_ARM = overrides.modelArm;
+  else delete process.env.MODEL_ARM;
+  if (overrides.modelSlug) process.env.MODEL_SLUG = overrides.modelSlug;
+  else delete process.env.MODEL_SLUG;
+  delete process.env.MOCK_JEV;
+  delete process.env.JEV_MODEL;
   if (overrides.apiKey) process.env.OPENROUTER_API_KEY = overrides.apiKey;
   else delete process.env.OPENROUTER_API_KEY;
 }
 
 beforeEach(() => {
-  process.env.MOCK_JEV = '1';
+  process.env.MOCK_MODE = '1';
   process.env.MOCK_VERDICT = 'scam';
   process.env.MOCK_SCAM_TYPE = 'investment';
   process.env.MOCK_MESSAGE_TYPE = 'personal';
   process.env.DAILY_COST_CAP_USD = '5';
   process.env.REDACTION_BACKSTOP_ENABLED = '0';
   process.env.TIER2_ENABLED = '0';
+  delete process.env.MODEL_ARM;
+  delete process.env.MODEL_SLUG;
+  delete process.env.MOCK_JEV;
+  delete process.env.JEV_MODEL;
   delete process.env.OPENROUTER_API_KEY;
 });
 
@@ -478,4 +490,90 @@ test('feedback: rejects non-boolean user_says_scam', async () => {
   const res = makeRes();
   await feedbackHandler(makeReq({ request_id: 'test-123', user_says_scam: 'yes' }), res);
   assert.equal(res.statusCode, 400);
+});
+
+// ---- MODEL_ARM keyword switch ----
+
+test('models: every decision keyword maps to its slug', () => {
+  for (const [arm, slug] of Object.entries(MODEL_ARMS)) {
+    const r = resolveModel({ MODEL_ARM: arm });
+    assert.equal(r.model, slug);
+    assert.equal(r.modelError, null);
+  }
+  assert.equal(Object.keys(MODEL_ARMS).length, 6);
+});
+
+test('models: keyword is case-insensitive and trimmed', () => {
+  assert.equal(resolveModel({ MODEL_ARM: ' LUNA ' }).model, 'openai/gpt-6-luna-decisions');
+});
+
+test('models: MODEL_ARM wins over MODEL_SLUG', () => {
+  const r = resolveModel({ MODEL_ARM: 'msdec', MODEL_SLUG: 'typesafe/jev-1.14' });
+  assert.equal(r.model, 'microsoft/microsoft-decision-1.1');
+});
+
+test('models: unset arm falls back to MODEL_SLUG, then jev default', () => {
+  assert.equal(resolveModel({ MODEL_SLUG: 'some/other-slug' }).model, 'some/other-slug');
+  assert.equal(resolveModel({}).model, 'typesafe/jev-1.14');
+});
+
+test('models: unknown keyword is a loud config error, not a fallback', () => {
+  const r = resolveModel({ MODEL_ARM: 'bogus', MODEL_SLUG: 'typesafe/jev-1.14' });
+  assert.equal(r.model, '');
+  assert.match(r.modelError, /Unknown MODEL_ARM "bogus"/);
+});
+
+test('models: chat arms are rejected with an adapter hint', () => {
+  for (const arm of CHAT_ARMS) {
+    const r = resolveModel({ MODEL_ARM: arm });
+    assert.equal(r.model, '');
+    assert.match(r.modelError, /chat arm/);
+  }
+});
+
+test('check: invalid MODEL_ARM returns 500 config_error even in mock mode', async () => {
+  setEnv({ modelArm: 'bogus' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.error.code, 'config_error');
+});
+
+test('remedy: invalid MODEL_ARM returns 500 config_error', async () => {
+  setEnv({ modelArm: 'qwen' });
+  const res = makeRes();
+  await remedyHandler(makeReq({ images: [TINY_PNG], verdict: 'scam' }), res);
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.error.code, 'config_error');
+});
+
+test('check: MODEL_ARM=luna serves the luna slug in the response', async () => {
+  setEnv({ modelArm: 'luna' });
+  const res = makeRes();
+  await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.model, 'openai/gpt-6-luna-decisions-mock');
+});
+
+// ---- deprecated env aliases (pre-rename names still work) ----
+
+test('env: legacy JEV_MODEL still resolves; MODEL_SLUG wins over it', () => {
+  assert.equal(resolveModel({ JEV_MODEL: 'legacy/slug' }).model, 'legacy/slug');
+  assert.equal(resolveModel({ MODEL_SLUG: 'new/slug', JEV_MODEL: 'legacy/slug' }).model, 'new/slug');
+});
+
+test('env: legacy MOCK_JEV still toggles mock; MOCK_MODE wins over it', () => {
+  assert.equal(getConfig({ MOCK_JEV: '0' }).mockMode, false);
+  assert.equal(getConfig({ MOCK_MODE: '1', MOCK_JEV: '0' }).mockMode, true);
+  assert.equal(getConfig({}).mockMode, true);
+});
+
+test('env: legacy JEV_* tuning aliases still read', () => {
+  const cfg = getConfig({ JEV_MAX_ATTEMPTS: '2', JEV_TIMEOUT_MS: '9000', JEV_PRICE_PER_M_INPUT: '0', JEV_BASE_URL: 'https://example.test/api' });
+  assert.equal(cfg.maxAttempts, 2);
+  assert.equal(cfg.timeoutMs, 9000);
+  assert.equal(cfg.pricePerMInput, 0);
+  assert.equal(cfg.baseUrl, 'https://example.test/api');
+  const canonical = getConfig({ PROVIDER_MAX_ATTEMPTS: '4', JEV_MAX_ATTEMPTS: '2' });
+  assert.equal(canonical.maxAttempts, 4);
 });

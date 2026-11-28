@@ -160,6 +160,7 @@ export function mockClassifyPayload(kind = 'personal') {
 
 export async function decideClassifyMock(cfg, imageDataUrls) {
   const payload = mockClassifyPayload(cfg.mockMessageType);
+  payload.model = `${cfg.model}-mock`;
   const n = imageDataUrls.length;
   const tokens = 440 + 1101 * n;
   payload.usage.input_tokens = tokens;

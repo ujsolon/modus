@@ -178,10 +178,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(LISTEN_PORT, () => {
-  const mock = process.env.MOCK_JEV !== '0';
+  const mock = (process.env.MOCK_MODE ?? process.env.MOCK_JEV) !== '0';
   console.log(`\n  modus dev server → http://localhost:${LISTEN_PORT}`);
   console.log(`  mode: ${API_ONLY ? 'api-only' : 'full (static + api)'}`);
-  console.log(`  Jev: ${mock ? `MOCK (verdict='${process.env.MOCK_VERDICT || 'scam'}', no billing)` : 'LIVE (billable)'}`);
+  console.log(`  model: ${mock ? `MOCK (verdict='${process.env.MOCK_VERDICT || 'scam'}', no billing)` : 'LIVE (billable)'}`);
   console.log(`  redaction backstop: ${process.env.REDACTION_BACKSTOP_ENABLED === '1' ? 'ON' : 'OFF (Layer-1 client boxing only)'}`);
   if (!mock && !process.env.OPENROUTER_API_KEY) console.log('  ⚠ LIVE mode but OPENROUTER_API_KEY is empty — checks will fail.');
   console.log('');

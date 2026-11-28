@@ -11,7 +11,7 @@ See `PRD.md` for product scope, `SPEC.md` for the implementation spec, and
 ## Quickstart (local, mock mode — no API key, no billing)
 
 ```bash
-cp .env.example .env      # MOCK_JEV=1 is the default
+cp .env.example .env      # MOCK_MODE=1 is the default
 npm install
 npm run build
 npm start                 # → http://localhost:3000
@@ -49,8 +49,16 @@ to :3000 — run `npm run dev:api` alongside).
 **You run live calls yourself, with your own key.**
 
 1. `cp .env.example .env`
-2. Set `OPENROUTER_API_KEY=sk-or-v1-...` and `MOCK_JEV=0` in `.env`; set `JEV_MODEL=perplexity/pplx-decider-v1.3:free` to match Production.
+2. Set `OPENROUTER_API_KEY=sk-or-v1-...` and `MOCK_MODE=0` in `.env`; set `MODEL_ARM=decider` to match Production (or `MODEL_SLUG=perplexity/pplx-decider-v1.3:free`).
 3. `npm start`, submit screenshots as usual.
+
+To switch decision arms without remembering slugs, set `MODEL_ARM` to a keyword:
+`decider` (v1.3:free), `decider12`, `luna`, `jev`, `msdec`, or `gemini`
+(table in `api/_models.js`). It overrides `MODEL_SLUG` and applies to both
+`/api/check` and `/api/remedy`. Unknown keywords — and the chat benchmark arms
+`luna-text` / `qwen` / `control`, which need a chat adapter the app doesn't
+have — fail loudly with `500 config_error`. The served model snapshot is
+recorded in every response and request log.
 
 Guards: `DAILY_COST_CAP_USD` (default $5) → 503 when exceeded; per-check cost
 is measured from `usage.cost` and logged (metadata only, never image bytes).
@@ -91,7 +99,7 @@ API smoke test against a running server (mock mode):
 Set the same env vars from `.env.example` in the Vercel project settings.
 The backend is plain ESM JavaScript — no server build step.
 
-The deployed app is at https://modusph.vercel.app. Production is configured for `perplexity/pplx-decider-v1.3:free` with a server-only key and `MOCK_JEV=0`. An initial live check failed with `502` because OpenRouter rejected the original key; after the user replaced the key in both `.env` and Vercel, they confirmed that the app works and API calls are routed correctly. The model catalog confirms the slug is live, free, and image-capable. The Layer-2 Tesseract backstop remains disabled, and the user accepted client-side-only redaction for v1.
+The deployed app is at https://modusph.vercel.app. Production runs `perplexity/pplx-decider-v1.3:free` with a server-only key and mock mode off (`MOCK_MODE=0`, formerly `MOCK_JEV=0`). An initial live check failed with `502` because OpenRouter rejected the original key; after the user replaced the key in both `.env` and Vercel, they confirmed that the app works and API calls are routed correctly. The model catalog confirms the slug is live, free, and image-capable. The Layer-2 Tesseract backstop remains disabled, and the user accepted client-side-only redaction for v1.
 PNG icons (`icon-192.png` etc.) are deferred — the SVG icon is used everywhere;
 add PNGs before a public Play Store/TWA push.
 

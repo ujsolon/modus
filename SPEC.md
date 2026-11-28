@@ -105,7 +105,7 @@ Malformed `answers` from Jev → logged, surfaced as 502-class "try again" — *
 
 ## 4. Backend — Jev call (port from `evalgate/`, don't re-derive)
 
-1. **Route/model:** `POST https://openrouter.ai/api/alpha/decisions`, model pinned via env `JEV_MODEL=typesafe/jev-1.14` (dated snapshot; never `jev-latest` in prod — handoff §1). Do not use `/api/v1/systemone` (404s).
+1. **Route/model:** `POST https://openrouter.ai/api/alpha/decisions`, model selected via env `MODEL_ARM` keyword (table in `api/_models.js`; Production `decider` = `perplexity/pplx-decider-v1.3:free`) or the `MODEL_SLUG` escape hatch (default `typesafe/jev-1.14`, dated snapshot; never `jev-latest` in prod — handoff §1). Do not use `/api/v1/systemone` (404s).
 2. **Request build:** `state` = ordered array of `image_url` data-URL parts, images only — **no scenario text** (D5, handoff §2). `questions.verdict` = choice with `criteria` for `scam | not_scam | invalid`. **Reuse the exact frozen criteria strings from `evalgate/contract.py`** — verdicts are conditioned on that wording; reword only via a recorded re-benchmark.
 3. **Strict parse (handoff §4):** only `type` + `choice` required; `probabilities`/`confidence` optional → both branches handled; `type:"refusal"` → `invalid`; invalid-choice and refusal collapse identically; log `usage.cost` verbatim.
 4. **Abstention:** top probability < `ABSTENTION_THRESHOLD` (env, default **0.5**) → `invalid`/limited-evidence path. Threshold tunable on dev, frozen + recorded per release (handoff §5).
@@ -167,13 +167,18 @@ top prob ≥ 0.75 → "High confidence" · 0.5–0.75 → "Some uncertainty — 
 
 ```
 OPENROUTER_API_KEY=        # server-only
-JEV_MODEL=typesafe/jev-1.14
+MODEL_ARM=decider          # keyword switch: decider|decider12|luna|jev|msdec|gemini
+MODEL_SLUG=                # arbitrary-slug escape hatch when MODEL_ARM unset (was JEV_MODEL)
 ABSTENTION_THRESHOLD=0.5
 DAILY_COST_CAP_USD=5       # start low; raise deliberately
-UPSTASH_REDIS_URL/TOKEN=
+MOCK_MODE=1                # canned verdicts, no billing (was MOCK_JEV)
+UPSTASH_REDIS_REST_URL/TOKEN=
 TIER2_MODEL=               # placeholder until PH-language benchmark decides
 TIER2_ENABLED=false        # flip when model chosen + latency measured
 ```
+
+Full list with descriptions: `.env.example`. Legacy `JEV_*` / `MOCK_JEV` names
+remain readable as deprecated aliases until host envs are migrated.
 
 ## 11. Tier-2 — `POST /api/explain` (gated, model TBD)
 

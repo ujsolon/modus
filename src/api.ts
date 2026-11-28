@@ -112,13 +112,12 @@ export async function sendFeedback(
   requestId: string,
   helpful: boolean | null,
   verdict?: string,
-  userSaysScam?: boolean,
 ): Promise<void> {
   try {
     await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request_id: requestId, helpful, verdict, user_says_scam: userSaysScam }),
+      body: JSON.stringify({ request_id: requestId, helpful, verdict }),
     });
   } catch {
     /* feedback is best-effort */

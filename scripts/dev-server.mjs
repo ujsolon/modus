@@ -43,7 +43,7 @@ const API_ONLY = process.argv.includes('--api-only');
 const portArg = process.argv.indexOf('--port');
 const PORT_OVERRIDE = portArg !== -1 ? Number.parseInt(process.argv[portArg + 1], 10) : null;
 const LISTEN_PORT = PORT_OVERRIDE || PORT;
-const MAX_BODY_BYTES = 12 * 1024 * 1024; // local headroom for 5 images
+const MAX_BODY_BYTES = 12 * 1024 * 1024; // local headroom for 10 images
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

@@ -77,13 +77,22 @@ test('check: rejects no images', async () => {
   assert.equal(res.statusCode, 400);
 });
 
-test('check: rejects more than 5 images', async () => {
+test('check: rejects more than 10 images', async () => {
   setEnv();
   const res = makeRes();
-  const images = Array(6).fill(TINY_PNG);
+  const images = Array(11).fill(TINY_PNG);
   await checkHandler(makeReq({ images, consent: validConsent }), res);
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.error.message, /At most 5/);
+  assert.match(res.body.error.message, /At most 10/);
+});
+
+test('check: accepts 10 images (2026-11-24 limit decision)', async () => {
+  setEnv();
+  const res = makeRes();
+  const images = Array(10).fill(TINY_PNG);
+  await checkHandler(makeReq({ images, consent: validConsent }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.verdict, 'scam');
 });
 
 test('check: rejects non-PNG/JPEG data URL', async () => {
@@ -174,6 +183,11 @@ test('check: invalid verdict', async () => {
   await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.verdict, 'invalid');
+  assert.deepEqual(res.body.next_steps, [
+    'Add more screenshots so we can see the full conversation.',
+    'Include earlier messages that led up to this one.',
+    'Re-take any blurry or cropped screenshots.',
+  ]);
 });
 
 test('check: lowconf verdict → abstention maps to invalid', async () => {

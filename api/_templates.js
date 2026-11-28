@@ -15,7 +15,6 @@ export const NEXT_STEPS = Object.freeze({
   ],
   invalid: [
     'Add more screenshots so we can see the full conversation.',
-    'Include the sender header (name or number) at the top.',
     'Include earlier messages that led up to this one.',
     'Re-take any blurry or cropped screenshots.',
   ],

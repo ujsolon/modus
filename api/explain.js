@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   const body = getBody(req);
   if (!body) return badRequest(res, 'Request body must be JSON.');
   const images = body.images;
-  if (!Array.isArray(images) || images.length === 0 || images.length > 5) return badRequest(res, 'Provide 1–5 images.');
+  if (!Array.isArray(images) || images.length === 0 || images.length > 10) return badRequest(res, 'Provide 1–10 images.');
   for (const url of images) {
     try { assertDataUrl(url); } catch { return badRequest(res, 'Images must be PNG/JPEG data URLs.'); }
   }

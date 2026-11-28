@@ -11,7 +11,7 @@
 
 ```
 [Browser — PWA]
-  S1 Add (1–5 images, reorder)
+  S1 Add (1–10 images, reorder)
   S2 Redaction preview (manual black boxes, burnt in client-side)
   → client preprocessing (format/EXIF/size — §5)
   → POST /api/check  (JSON, base64 images + consent flags)
@@ -72,7 +72,7 @@ Layout order:
 **Request:**
 ```json
 {
-  "images": ["data:image/png;base64,..."],   // 1–5, chronological, boxes already burnt in
+  "images": ["data:image/png;base64,..."],   // 1–10, chronological, boxes already burnt in
   "consent": { "provider_transmission": true } // required true; false → 400 (no analysis possible)
 }
 ```
@@ -94,7 +94,7 @@ Layout order:
 **Errors:**
 | HTTP | When | Client behavior |
 |---|---|---|
-| 400 | bad payload, 0/>5 images, consent false, base64 malformed | fix-and-retry message |
+| 400 | bad payload, 0/>10 images, consent false, base64 malformed | fix-and-retry message |
 | 413-equivalent (400 + code) | body > 4MB after client compression ladder failed | "remove an image or re-shoot" |
 | 422 | upstream `400/413` from Jev = image violates constraints (handoff §3/§7) | show specific fix (format/size), **no auto-retry** |
 | 422 + `code: "redaction_unavailable"` | backstop OCR failed/timed out (§6.2) | **warn, don't block:** "Auto number-blanking unavailable — please double-check your boxes" → [Submit anyway] re-posts with `redaction_ack: true` |

@@ -243,6 +243,8 @@ body {
 .flags li { margin: 8px 0; padding-left: 26px; position: relative; }
 .flags li:before { content: "🚩"; position: absolute; left: 0; }
 .limit { color: var(--warn); font-size: 13px; }
+/* result limitation line reads like the direction/consent instructions */
+.limitation { font-size: 16px; line-height: 1.45; }
 /* submitted screenshots gallery */
 .gallery-grid { display: flex; gap: 10px; flex-wrap: wrap; padding: 12px 14px 14px; }
 .gallery-thumb {
@@ -257,6 +259,15 @@ body {
 .gallery-thumb:hover { transform: scale(1.06); border-color: var(--primary); }
 .gallery-thumb-btn { padding: 0; border: 0; background: none; line-height: 0; border-radius: 10px; cursor: pointer; }
 .gallery-thumb-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.gallery-add {
+  width: 72px; height: 72px; border-radius: 10px;
+  border: 2px dashed var(--line); background: var(--panel-2);
+  color: var(--muted); font-size: 28px; font-weight: 700; line-height: 1;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.gallery-add:hover { border-color: var(--primary); color: var(--primary); }
+.gallery-add:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* full-size screenshot viewer */
 .viewer-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 2px; }
@@ -284,22 +295,6 @@ body {
   padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer;
 }
 .remedy-retry:hover { border-color: var(--primary); }
-
-/* "Do you think this is a scam?" belief feedback (not_scam results) */
-.feedback-choices { display: flex; gap: 10px; margin-top: 10px; }
-.feedback-choice {
-  flex: 1; height: 52px; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--panel-2); font-size: 16px; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  transition: transform 0.06s ease, background 0.15s ease;
-}
-.feedback-choice:active { transform: scale(0.99); }
-.feedback-choice .fc-mark { font-size: 18px; line-height: 1; }
-.feedback-choice.yes { color: var(--scam); border-color: var(--scam); }
-.feedback-choice.yes:hover { background: rgba(226, 51, 59, 0.08); }
-.feedback-choice.no { color: #1c7c3c; border-color: var(--ok); }
-.feedback-choice.no:hover { background: rgba(46, 160, 86, 0.1); }
-.feedback-thanks { font-size: 15px; font-weight: 600; color: var(--text); padding: 6px 0; }
 
 /* like / rate button */
 .feedback { margin-top: 12px; display: flex; justify-content: center; }

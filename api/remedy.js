@@ -44,7 +44,7 @@ import {
   json,
 } from './_response.js';
 
-const MAX_IMAGES = 5;
+const MAX_IMAGES = 10;
 const MAX_DECODED_BYTES_PER_IMAGE = 16 * 1024 * 1024;
 const LOW_CONFIDENCE_NOTE = 'Best-guess answer — the safe steps below apply either way.';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -69,7 +69,7 @@ export default async function handler(req, res) {
   }
 
   const images = body.images;
-  if (!Array.isArray(images) || images.length === 0) return badRequest(res, 'Provide 1–5 images.');
+  if (!Array.isArray(images) || images.length === 0) return badRequest(res, 'Provide 1–10 images.');
   if (images.length > MAX_IMAGES) return badRequest(res, `At most ${MAX_IMAGES} images per check.`);
   for (const url of images) {
     try {

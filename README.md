@@ -1,6 +1,6 @@
 # modus
 
-PH scam-detection PWA (v1.0: F1 screenshot check). Send 1–5 screenshots of a
+PH scam-detection PWA (v1.0: F1 screenshot check). Send 1–10 screenshots of a
 conversation, get a **Scam / Not Scam / Invalid** verdict from OpenRouter's
 Decider:free decision model (`perplexity/pplx-decider-v1.3:free` in Production),
 with a static "Why is this a scam?" panel (Tier-2 remains off).

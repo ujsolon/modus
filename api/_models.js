@@ -15,11 +15,10 @@ export const MODEL_ARMS = Object.freeze({
 export const CHAT_ARMS = Object.freeze(['luna-text', 'qwen', 'control']);
 
 // MODEL_ARM wins when set; MODEL_SLUG stays as an escape hatch for arbitrary
-// slugs (legacy alias: JEV_MODEL). An unknown or chat keyword is a config error,
-// never a silent fallback.
+// slugs. An unknown or chat keyword is a config error, never a silent fallback.
 export function resolveModel(env) {
   const arm = (env.MODEL_ARM || '').trim().toLowerCase();
-  if (!arm) return { model: env.MODEL_SLUG || env.JEV_MODEL || 'typesafe/jev-1.14', modelError: null };
+  if (!arm) return { model: env.MODEL_SLUG || 'typesafe/jev-1.14', modelError: null };
   if (MODEL_ARMS[arm]) return { model: MODEL_ARMS[arm], modelError: null };
   const known = Object.keys(MODEL_ARMS).join(', ');
   if (CHAT_ARMS.includes(arm)) {

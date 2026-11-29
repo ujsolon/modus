@@ -534,14 +534,14 @@ function guidanceBody(r: CheckResponse): string {
     const m = state.remedy;
     const generic = !isScam && (!m.message_type || m.message_type === 'other');
     const intro = generic
-      ? 'No straightforward scam type'
+      ? 'No straightforward message type'
       : m.label
         ? `${m.label} — ${isScam ? 'what to do' : 'what this is'}`
         : 'What to do now';
     return `<div class="card">
       <div class="remedy-intro">${escapeHtml(intro)}</div>
       ${generic ? '<div class="hint remedy-note">General guidance below.</div>' : ''}
-      ${m.note ? `<div class="hint remedy-note">${escapeHtml(m.note)}</div>` : ''}
+      ${!generic && m.note ? `<div class="hint remedy-note">${escapeHtml(m.note)}</div>` : ''}
       ${m.mock ? '<div class="hint remedy-note">Mock classification — canned answer, no provider call.</div>' : ''}
       <ul class="steps">${m.next_steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
     </div>`;

@@ -12,7 +12,6 @@ import { buildTypeRequest, SCAM_TYPES, TYPE_QUESTION } from '../api/_remedy.js';
 import { buildClassifyRequest, MESSAGE_TYPES, MESSAGE_QUESTION } from '../api/_classify.js';
 import { NEXT_STEPS } from '../api/_templates.js';
 import { resolveModel, MODEL_ARMS, CHAT_ARMS } from '../api/_models.js';
-import { getConfig } from '../api/_env.js';
 
 const TINY_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12P4DwQACfsB/eRkLQ0AAAAASUVORK5CYII=';
@@ -44,8 +43,6 @@ function setEnv(overrides = {}) {
   else delete process.env.MODEL_ARM;
   if (overrides.modelSlug) process.env.MODEL_SLUG = overrides.modelSlug;
   else delete process.env.MODEL_SLUG;
-  delete process.env.MOCK_JEV;
-  delete process.env.JEV_MODEL;
   if (overrides.apiKey) process.env.OPENROUTER_API_KEY = overrides.apiKey;
   else delete process.env.OPENROUTER_API_KEY;
 }
@@ -60,8 +57,6 @@ beforeEach(() => {
   process.env.TIER2_ENABLED = '0';
   delete process.env.MODEL_ARM;
   delete process.env.MODEL_SLUG;
-  delete process.env.MOCK_JEV;
-  delete process.env.JEV_MODEL;
   delete process.env.OPENROUTER_API_KEY;
 });
 
@@ -553,27 +548,4 @@ test('check: MODEL_ARM=luna serves the luna slug in the response', async () => {
   await checkHandler(makeReq({ images: [TINY_PNG], consent: validConsent }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.model, 'openai/gpt-6-luna-decisions-mock');
-});
-
-// ---- deprecated env aliases (pre-rename names still work) ----
-
-test('env: legacy JEV_MODEL still resolves; MODEL_SLUG wins over it', () => {
-  assert.equal(resolveModel({ JEV_MODEL: 'legacy/slug' }).model, 'legacy/slug');
-  assert.equal(resolveModel({ MODEL_SLUG: 'new/slug', JEV_MODEL: 'legacy/slug' }).model, 'new/slug');
-});
-
-test('env: legacy MOCK_JEV still toggles mock; MOCK_MODE wins over it', () => {
-  assert.equal(getConfig({ MOCK_JEV: '0' }).mockMode, false);
-  assert.equal(getConfig({ MOCK_MODE: '1', MOCK_JEV: '0' }).mockMode, true);
-  assert.equal(getConfig({}).mockMode, true);
-});
-
-test('env: legacy JEV_* tuning aliases still read', () => {
-  const cfg = getConfig({ JEV_MAX_ATTEMPTS: '2', JEV_TIMEOUT_MS: '9000', JEV_PRICE_PER_M_INPUT: '0', JEV_BASE_URL: 'https://example.test/api' });
-  assert.equal(cfg.maxAttempts, 2);
-  assert.equal(cfg.timeoutMs, 9000);
-  assert.equal(cfg.pricePerMInput, 0);
-  assert.equal(cfg.baseUrl, 'https://example.test/api');
-  const canonical = getConfig({ PROVIDER_MAX_ATTEMPTS: '4', JEV_MAX_ATTEMPTS: '2' });
-  assert.equal(canonical.maxAttempts, 4);
 });

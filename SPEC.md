@@ -178,7 +178,7 @@ TIER2_ENABLED=false        # flip when model chosen + latency measured
 ```
 
 Full list with descriptions: `.env.example`. Legacy `JEV_*` / `MOCK_JEV` names
-remain readable as deprecated aliases until host envs are migrated.
+are no longer read (production and preview envs migrated 2026-11-29).
 
 ## 11. Tier-2 — `POST /api/explain` (gated, model TBD)
 

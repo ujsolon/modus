@@ -178,7 +178,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(LISTEN_PORT, () => {
-  const mock = (process.env.MOCK_MODE ?? process.env.MOCK_JEV) !== '0';
+  const mock = process.env.MOCK_MODE !== '0';
   console.log(`\n  modus dev server → http://localhost:${LISTEN_PORT}`);
   console.log(`  mode: ${API_ONLY ? 'api-only' : 'full (static + api)'}`);
   console.log(`  model: ${mock ? `MOCK (verdict='${process.env.MOCK_VERDICT || 'scam'}', no billing)` : 'LIVE (billable)'}`);

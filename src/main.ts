@@ -2,6 +2,7 @@
 // Framework-free vanilla TS. One screen at a time; state in a module object.
 
 import './styles.css';
+import { inject } from '@vercel/analytics';
 import { processImage, burnBoxes, fitToBudget, type Box } from './preprocess';
 import { wireRedact } from './redaction';
 import {
@@ -17,6 +18,8 @@ import {
 
 const MAX_IMAGES = 10;
 const CONSENT_KEY = 'modus.consent.v1';
+
+inject();
 
 interface ImageItem {
   id: string;
@@ -886,6 +889,7 @@ function renderPrivacy() {
       <ul>
         <li><strong>We do not store your images</strong> in v1. They are processed in memory and discarded after the verdict is returned.</li>
         <li>We keep a small request log: verdict label, probabilities, timestamp, latency, and cost — <strong>no image bytes, no message content</strong>. This is for accuracy monitoring and cost accounting only.</li>
+        <li>We use Vercel Web Analytics to measure visits and site performance. It sends anonymous page-view and performance data to Vercel, which may include the page URL, referrer, timestamp, approximate location, browser, and device type. Vercel says it does not use third-party cookies, and visitor session data is discarded after 24 hours. Analytics does not receive your screenshots or message content.</li>
         <li>Feedback taps are logged with the verdict, never with your images.</li>
       </ul>
 

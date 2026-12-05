@@ -103,6 +103,12 @@ The deployed app is at https://modusph.vercel.app. Production runs `perplexity/p
 PNG icons (`icon-192.png` etc.) are deferred — the SVG icon is used everywhere;
 add PNGs before a public Play Store/TWA push.
 
+## License
+
+The application software is available under the MIT License; see [LICENSE](./LICENSE).
+Datasets, images, annotations, and other non-software content are excluded and
+remain all rights reserved unless separately licensed or permitted in writing.
+
 ## Layout
 
 ```

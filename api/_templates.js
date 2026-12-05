@@ -41,10 +41,3 @@ export const STATIC_SCAM_EXPLANATION = Object.freeze({
 });
 
 export const NOT_SCAM_LIMITATION = 'No obvious threat indicators found. Not a guarantee of safety.';
-
-// Reporting channels surfaced by the [Report to authorities] CTA.
-export const REPORT_CHANNELS = Object.freeze([
-  { name: '1326 National Anti-Scam Hotline', detail: 'DICT nationwide hotline' },
-  { name: 'PNP Anti-Cybercrime Group', detail: 'pcg.pnp.gov.ph' },
-  { name: 'NBI Cybercrime Division', detail: 'nbi.gov.ph' },
-]);

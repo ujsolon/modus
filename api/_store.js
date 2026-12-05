@@ -95,7 +95,3 @@ export async function logRequest(cfg, row) {
   mem.logs.unshift(row);
   if (mem.logs.length > 1000) mem.logs.length = 1000;
 }
-
-export function _memSnapshot() {
-  return { ...mem };
-}

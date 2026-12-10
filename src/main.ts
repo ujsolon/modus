@@ -830,10 +830,9 @@ function renderHelp() {
         <li>You can add up to 10 screenshots. Arrange them in conversation order — 1 is the earliest.</li>
       </ul>
 
-      <h2>2. Redact sensitive info</h2>
+      <h2>2. Redact your sensitive info</h2>
       <ul>
-        <li>On the next screen, drag on the image to black out anything private — names, phone numbers, bank account numbers, balances.</li>
-        <li>We may also auto-blank phone numbers and OTP codes on our server as a backstop, if enabled.</li>
+        <li>On the next screen, drag on the image cover anything private — names, phone numbers, bank account numbers, balances.</li>
         <li>The redacted image is what gets analyzed — not the original.</li>
       </ul>
 
@@ -841,7 +840,7 @@ function renderHelp() {
       <ul>
         <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
         <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
-        <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what to block.</li>
+        <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what accounts to block and lock.</li>
         <li>On a Not Scam result, tap <strong>What is this then</strong> to see what the message likely is.</li>
       </ul>
 

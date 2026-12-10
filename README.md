@@ -44,6 +44,24 @@ lookup (`/api/remedy`, scam verdicts): any of the 13 taxonomy slugs (default
 Frontend dev loop with hot reload: `npm run dev` (Vite on :5173 proxies `/api`
 to :3000 — run `npm run dev:api` alongside).
 
+## Game demo (local only)
+
+A segregated “Spot the Scam” demo lives at `game.html` (Open
+http://localhost:3000/game.html after `npm run build && npm start`). It is not
+linked from F1 and is not deployed. Every current item is a scam; the UI says so
+explicitly. The answer key is generated from the ignored `data/` tree:
+
+```bash
+npm run game:key     # strict inventory check + data/answers.json
+npm run build
+npm start            # → /game.html
+```
+
+The generated `data/answers.json` is never committed; `predev`/`prebuild`/`prestart`
+generate the key in lenient mode so an F1 build without the corpus still works.
+For the Vite HMR loop, run `npm run dev:api` alongside `npm run dev` (the
+`/data` proxy points at :3000). See `GAME_PLAN.md` for scope and limitations.
+
 ## Live mode (real OpenRouter calls)
 
 **You run live calls yourself, with your own key.**

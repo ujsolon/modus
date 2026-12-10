@@ -9,12 +9,13 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const DIST = join(ROOT, 'dist');
+const DATA = join(ROOT, 'data');
 
 // --- minimal .env loader (no dependency) ---
 function loadEnv() {
@@ -138,6 +139,45 @@ async function handleApi(req, res, pathname) {
   }
 }
 
+// Local-only corpus route: the game reads /data/*, but data/ must never be
+// copied into dist/ or public/. JSON is uncached so regenerated keys are fresh.
+async function serveData(req, res, pathname) {
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname.slice('/data'.length));
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('Bad path');
+    return;
+  }
+  const filePath = normalize(join(DATA, rel));
+  if (!filePath.startsWith(DATA + sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('Forbidden');
+    return;
+  }
+  const ext = extname(filePath).toLowerCase();
+  if (ext !== '.png' && ext !== '.json') {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
+    return;
+  }
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) throw new Error('not a file');
+    const data = await readFile(filePath);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': data.length,
+      'Cache-Control': ext === '.json' ? 'no-store' : 'no-cache',
+    });
+    res.end(req.method === 'HEAD' ? undefined : data);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
+  }
+}
+
 async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/') rel = '/index.html';
@@ -168,6 +208,12 @@ async function serveStatic(req, res, pathname) {
 
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, `http://${req.headers.host}`).pathname;
+  if (pathname === '/game' || pathname === '/game/') {
+    res.writeHead(302, { Location: '/game.html' });
+    res.end();
+    return;
+  }
+  if (pathname.startsWith('/data/')) return serveData(req, res, pathname);
   if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
   if (API_ONLY) {
     res.writeHead(404, { 'Content-Type': 'application/json' });

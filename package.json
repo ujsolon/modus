@@ -11,7 +11,11 @@
     "dev:api": "node scripts/dev-server.mjs --api-only",
     "test": "node --test tests/",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "game:key": "node scripts/build-answers.mjs",
+    "predev": "node scripts/build-answers.mjs --lenient",
+    "prebuild": "node scripts/build-answers.mjs --lenient",
+    "prestart": "node scripts/build-answers.mjs --lenient"
   },
   "optionalDependencies": {
     "pngjs": "^7.0.0",

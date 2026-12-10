@@ -868,7 +868,7 @@ function renderPrivacy() {
       <h2>What you send</h2>
       <ul>
         <li>Only the screenshot(s) you choose to submit (1–10 images).</li>
-        <li>HELLOOOOOOOOOO We do not ask for accounts, names, phone numbers, or contact lists.</li>
+        <li>We do not ask for accounts, names, phone numbers, or contact lists.</li>
       </ul>
 
       <h2>Redaction before analysis</h2>

@@ -858,7 +858,7 @@ function renderHelp() {
         <h2>TIPS</h2>
         <ul class="help-tips">
           <li>The more context you include, the better the verdict. A single "Hi" message is hard to judge.</li>
-          <li><strong>modus<strong> is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
+          <li><strong>modus</strong> is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
         </ul>
       </section>
     </div>

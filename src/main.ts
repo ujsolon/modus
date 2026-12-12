@@ -818,34 +818,40 @@ function showPrivacy() {
 
 function renderHelp() {
   app.innerHTML = `${header()}
-    <div class="body">
+    <div class="body help-page">
       <h1 class="privacy-title">How to use modus</h1>
       <p class="lede"><strong>modus</strong> checks if a message conversation is a scam. Here's how it works in 3 steps.</p>
 
-      <h2>1. Add screenshots</h2>
-      <ul>
-        <li>Take a screenshot of the suspicious conversation on your phone or computer.</li>
-        <li>Tap <strong>+ Add</strong> or drop the image onto the upload area.</li>
-        <li>Include the sender's name or phone number at the top, and as much of the thread as you can.</li>
-        <li>You can add up to 10 screenshots. Arrange them in conversation order — 1 is the earliest.</li>
-      </ul>
+      <details class="help-step">
+        <summary>1. Add screenshots</summary>
+        <ul>
+          <li>Take a screenshot of the suspicious conversation on your phone or computer.</li>
+          <li>Tap <strong>+ Add</strong> or drop the image onto the upload area.</li>
+          <li>Include the sender's name or phone number at the top, and as much of the thread as you can.</li>
+          <li>You can add up to 10 screenshots. Arrange them in conversation order — 1 is the earliest.</li>
+        </ul>
+      </details>
 
-      <h2>2. Redact your sensitive info</h2>
-      <ul>
-        <li>On the next screen, drag on the image cover anything private — names, phone numbers, bank account numbers, balances.</li>
-        <li>The redacted image is what gets analyzed — not the original.</li>
-      </ul>
+      <details class="help-step">
+        <summary>2. Redact your sensitive info</summary>
+        <ul>
+          <li>On the next screen, drag on the image cover anything private — names, phone numbers, bank account numbers, balances.</li>
+          <li>The redacted image is what gets analyzed — not the original.</li>
+        </ul>
+      </details>
 
-      <h2>3. Get your verdict</h2>
-      <ul>
-        <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
-        <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
-        <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what accounts to block and lock.</li>
-        <li>On a Not Scam result, tap <strong>What is this then</strong> to see what the message likely is.</li>
-      </ul>
+      <details class="help-step">
+        <summary>3. Get your verdict</summary>
+        <ul>
+          <li>Tap <strong>Submit</strong>. In a few seconds you'll see <strong>Scam</strong>, <strong>Not Scam</strong>, or <strong>Invalid</strong>.</li>
+          <li>Tap <strong>Why is this a scam?</strong> to see the red flags the AI spotted.</li>
+          <li>Tap <strong>What to do now</strong> — modus identifies the scam type and shows the matching next steps: who to report to, what accounts to block and lock.</li>
+          <li>On a Not Scam result, tap <strong>What is this then</strong> to see what the message likely is.</li>
+        </ul>
+      </details>
 
       <h2>Tips</h2>
-      <ul>
+      <ul class="help-tips">
         <li>The more context you include, the better the verdict. A single "Hi" message is hard to judge.</li>
         <li>modus is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
       </ul>

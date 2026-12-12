@@ -317,6 +317,10 @@ body {
 /* privacy sub-screen */
 .privacy-title { font-size: 24px; margin: 8px 0 10px; letter-spacing: -0.01em; }
 .lede { color: var(--muted); margin-top: 0; }
+.help-step { border-bottom: 1px solid var(--line); }
+.help-step > summary { cursor: pointer; font-weight: 700; padding: 14px 0; }
+.help-step > ul { list-style: none; margin: 0 0 14px; padding: 0; }
+.help-step li { margin: 8px 0; }
 .body h2 { font-size: 16px; margin: 22px 0 8px; }
 .body ul { padding-left: 20px; }
 .body li { margin: 6px 0; }

@@ -357,10 +357,25 @@ body {
 .help-step[open] > summary { border-bottom: 1px solid var(--line); }
 .help-step[open] > summary::after { transform: rotate(45deg); }
 .help-step > ul { list-style: none; margin: 12px 0 14px; padding: 0 16px; }
-.help-step li { margin: 8px 0; }
+.help-step li {
+  position: relative;
+  margin: 8px 0;
+  padding-left: 16px;
+}
+.help-step li::before {
+  content: "";
+  position: absolute;
+  top: 0.65em;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
 .help-page .help-tips-card h2 { margin: 0 0 8px; }
 .help-tips-card { padding: 12px 14px; }
 .help-tips-card .help-tips { margin: 0; padding-left: 18px; }
+.help-tips-card .help-tips li::marker { color: var(--primary); }
 .body h2 { font-size: 16px; margin: 22px 0 8px; }
 .body ul { padding-left: 20px; }
 .body li { margin: 6px 0; }

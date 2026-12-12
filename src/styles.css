@@ -83,7 +83,7 @@ body {
 
 /* empty state / dropzone */
 .drop {
-  border: 2px dashed var(--line); border-radius: var(--radius); padding: 32px 16px;
+  border: 2px dashed var(--line); border-radius: var(--radius); padding: 12px 16px;
   text-align: center; color: var(--muted); background: var(--panel);
   transition: border-color 0.15s ease;
 }

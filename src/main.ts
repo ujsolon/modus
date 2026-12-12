@@ -820,9 +820,11 @@ function renderHelp() {
   app.innerHTML = `${header()}
     <div class="body help-page">
       <section class="card help-intro">
-        <h1 class="privacy-title">How to use modus</h1>
-        <p class="lede"><strong>modus</strong> checks if a message conversation is a scam. Here's how it works in 3 steps.</p>
+        <h1 class="privacy-title"></h1>
+        <p class="lede">To use <strong>modus</strong> in checking your suspicious messages, follow
+        the steps below.</p>
       </section>
+
 
       <details class="help-step">
         <summary>1. Add screenshots</summary>

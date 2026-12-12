@@ -819,8 +819,10 @@ function showPrivacy() {
 function renderHelp() {
   app.innerHTML = `${header()}
     <div class="body help-page">
-      <h1 class="privacy-title">How to use modus</h1>
-      <p class="lede"><strong>modus</strong> checks if a message conversation is a scam. Here's how it works in 3 steps.</p>
+      <section class="card help-intro">
+        <h1 class="privacy-title">How to use modus</h1>
+        <p class="lede"><strong>modus</strong> checks if a message conversation is a scam. Here's how it works in 3 steps.</p>
+      </section>
 
       <details class="help-step">
         <summary>1. Add screenshots</summary>
@@ -850,11 +852,13 @@ function renderHelp() {
         </ul>
       </details>
 
-      <h2>Tips</h2>
-      <ul class="help-tips">
-        <li>The more context you include, the better the verdict. A single "Hi" message is hard to judge.</li>
-        <li>modus is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
-      </ul>
+      <section class="card help-tips-card">
+        <h2>Tips</h2>
+        <ul class="help-tips">
+          <li>The more context you include, the better the verdict. A single "Hi" message is hard to judge.</li>
+          <li>modus is a second opinion, not a guarantee. When in doubt, don't click links, don't send money, and ask someone you trust.</li>
+        </ul>
+      </section>
     </div>
     <div class="actions"><button class="btn ghost" id="back-res">Back</button></div>`;
   app.querySelector('#back-res')!.addEventListener('click', () => {
